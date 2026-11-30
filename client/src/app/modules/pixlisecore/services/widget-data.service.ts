@@ -244,7 +244,7 @@ export class WidgetDataService {
 
     console.warn(`getDataSingle for expression: ${query.exprId}...`);
     // We go straight to the back-end for these - it gives us a cache key and tells us if it's available yet
-    return this._dataService.sendExpressionOutputRequest(ExpressionOutputReq.create({
+    const backEndCalc$ = this._dataService.sendExpressionOutputRequest(ExpressionOutputReq.create({
       request: {
         scanId: query.scanId,
         quantId: query.quantId,
@@ -252,8 +252,16 @@ export class WidgetDataService {
         roiId: query.roiId,
         units: query.units, 
       }
-    })).pipe(
-      switchMap(resp => {
+    }));
+    
+    return combineLatest([
+      backEndCalc$,
+      this._roiService.getRegionSettings(query.roiId)
+    ]).pipe(
+      switchMap(resps => {
+        const resp = resps[0];
+        const roiSettings = resps[1];
+
         console.info(`  >> Expression output request for ${query.exprId} returned key=${resp.key}, jobId=${resp.jobId}`);
 
         if (!resp.jobId || resp.jobId.length <= 0) {
@@ -264,7 +272,12 @@ export class WidgetDataService {
 
           // Add to our in-flux cache
           this._inFluxSingleQueryResultCache.set(resp.key, obs); // Make sure any obs going in here has shareReplay in its pipe
-          return obs;
+          return obs.pipe(
+            map(queryResult => {
+              queryResult.region = roiSettings;
+              return queryResult;
+            })
+          );
         }
 
         // It's not available, so it's being calculated. We need to wait for an update message saying the job with the given key has completed!
@@ -282,6 +295,10 @@ export class WidgetDataService {
             }
 
             return this.getDataWithMemoisation(query, allowAnyResponse, resp.key).pipe(
+              map(queryResult => {
+                queryResult.region = roiSettings;
+                return queryResult;
+              }),
               catchError(err => {
                 console.error(httpErrorToString(err, "Failed to retrieve memoised expression output"));
                 throw err;
