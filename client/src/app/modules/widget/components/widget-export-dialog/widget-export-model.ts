@@ -122,7 +122,7 @@ export type WidgetExportFile = {
   data: any;
 };
 
-export const WIDGET_EXPORT_DATA_KEYS = ["csvs", "txts", "images", "tiffImages", "msas", "luas", "mds"];
+export const WIDGET_EXPORT_DATA_KEYS = ["csvs", "txts", "images", "tiffImages", "msas", "luas", "mds", "chartImages"];
 export type WidgetExportData = {
   csvs?: WidgetExportFile[];
   txts?: WidgetExportFile[];
@@ -131,6 +131,7 @@ export type WidgetExportData = {
   msas?: WidgetExportFile[];
   luas?: WidgetExportFile[];
   mds?: WidgetExportFile[];
+  chartImages?: WidgetExportFile[];
   interactiveCanvas?: boolean;
   interactiveKey?: boolean;
 };

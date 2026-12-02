@@ -86,6 +86,10 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
   loading: boolean = false;
   errorMessage: string = "";
 
+  // Optional progress for long running exports. When progressPercent is null, only the spinner is shown
+  progressPercent: number | null = null;
+  progressMessage: string = "";
+
   // Initial state to restore from
   initialOptions: WidgetExportOption[] = this.copyWidgetExportOptionsDefaultState(this.data.options);
   initialDataProducts: WidgetExportOption[] = this.copyWidgetExportOptionsDefaultState(this.data?.dataProducts || []);
@@ -216,6 +220,9 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
     }
 
   }
+
+  // Overridden by exports that support cancelling a long running export
+  onCancelExport(): void {}
 
   onClear(): void {
     this.errorMessage = "";
@@ -589,6 +596,7 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
     this.addFilesToZip(zip, "Data Files", data.msas, ".msa");
     this.addFilesToZip(zip, "Images", data.images, ".png", true);
     this.addFilesToZip(zip, "Images", data.tiffImages, ".tif", true);
+    this.addFilesToZip(zip, "Workspace Charts", data.chartImages, ".png", true);
 
     if (data.interactiveCanvas) {
       const canvas = this.previewWidgetContainer?.nativeElement?.querySelector("canvas");

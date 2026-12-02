@@ -11,12 +11,13 @@ import { HttpClient, HttpHeaders, HttpParams } from "@angular/common/http";
 import { APIDataService } from "./apidata.service";
 import { NotificationType } from "src/app/generated-protos/notification";
 import { NotificationReq, NotificationResp, NotificationUpd } from "src/app/generated-protos/notification-msgs";
+import { TransientCache } from "src/app/modules/pixlisecore/models/transient-cache";
 
 
 @Injectable({
   providedIn: "root",
 })
-export class MemoisationService {
+export class MemoisationService implements TransientCache {
   // Local cache, if it's not in here, we reach out to API and cache what it says
   private _local = new Map<string, MemoisedItem>();
 
@@ -59,6 +60,18 @@ export class MemoisationService {
     });
 
     return from(this._localStorageService.deleteMemoKeysByRegex(pattern));
+  }
+
+  snapshotCacheKeys(): Set<string> {
+    return new Set(this._local.keys());
+  }
+
+  releaseCacheKeysNotIn(snapshot: Set<string>): void {
+    for (const key of Array.from(this._local.keys())) {
+      if (!snapshot.has(key)) {
+        this._local.delete(key);
+      }
+    }
   }
 
   clearUnsavedMemoData(): Observable<void> {
