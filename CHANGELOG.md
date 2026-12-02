@@ -2,6 +2,7 @@
 
 ### New features
 - Back-end improvements for running in new environments like logging time stamps, cleanup of EC2 resources after completion
+- Temporarily disabled server-side expression calculation to diagnose issue with server performance for large scans
 
 ### Bug Fixes
 - Performance improvements for UI where it was previously re-requesting expressions to be calculated many times over it now queues them
