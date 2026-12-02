@@ -28,45 +28,48 @@
 // POSSIBILITY OF SUCH DAMAGE.
 
 import { Injectable } from "@angular/core";
+import { AuthService, User } from "@auth0/auth0-angular";
 import { Observable, combineLatest, of, concatMap, mergeMap, throwError } from "rxjs";
-import { map, catchError, shareReplay, switchMap, first } from "rxjs/operators";
-import { PMCDataValue, PMCDataValues, DataQueryResult } from "src/app/expression-language/data-values";
-import { SpectrumEnergyCalibration } from "src/app/models/BasicTypes";
-import { periodicTableDB } from "src/app/periodic-table/periodic-table-db";
-import { httpErrorToString, SentryHelper } from "src/app/utils/utils";
+import { map, catchError, shareReplay, switchMap, first, tap } from "rxjs/operators";
+
 import { APIDataService } from "./apidata.service";
-import { ExpressionGetReq, ExpressionGetResp, ExpressionWriteExecStatReq } from "src/app/generated-protos/expression-msgs";
-import { DataExpression } from "src/app/generated-protos/expressions";
-import { DataExpressionId } from "src/app/expression-language/expression-id";
-import { DataQuerier, EXPR_LANGUAGE_PIXLANG } from "src/app/expression-language/expression-language";
-import { ExpressionDataSource } from "../models/expression-data-source";
-import { InterpreterDataSource } from "src/app/expression-language/interpreter-data-source";
 import { APICachedDataService } from "./apicacheddata.service";
-import { RegionSettings } from "../../roi/models/roi-region";
 import { ROIService } from "../../roi/services/roi.service";
-import { getPredefinedExpression } from "src/app/expression-language/predefined-expressions";
 import { EnergyCalibrationService } from "./energy-calibration.service";
 import { MemoisationService } from "./memoisation.service";
-import { MemoisedItem } from "src/app/generated-protos/memoisation";
-import { MemDataQueryResult, MemPMCDataValue, MemPMCDataValues, MemRegionSettings } from "src/app/generated-protos/memoisation";
-import { ROIItemDisplaySettings } from "src/app/generated-protos/roi";
-import { Colours, RGBA } from "src/app/utils/colours";
-import { ROIShape } from "../../roi/components/roi-shape/roi-shape.component";
-import { RegionOfInterestGetReq, RegionOfInterestGetResp } from "src/app/generated-protos/roi-msgs";
-import { PredefinedROIID } from "src/app/models/RegionOfInterest";
-import { environment } from "src/environments/environment";
-import { BuiltInTags } from "../../tags/models/tag.model";
 import { SpectrumDataService } from "./spectrum-data.service";
-import { SpectrumResp } from "src/app/generated-protos/spectrum-msgs";
-import { loadCodeForExpression } from "src/app/expression-language/expression-code-load";
 import { ExpressionMemoisationService } from "./expression-memoisation.service";
-import { AuthService, User } from "@auth0/auth0-angular";
 import { AnalysisLayoutService } from "../services/analysis-layout.service";
+
+import { PMCDataValue, PMCDataValues, DataQueryResult } from "src/app/expression-language/data-values";
+import { DataExpressionId } from "src/app/expression-language/expression-id";
+import { DataQuerier, EXPR_LANGUAGE_PIXLANG } from "src/app/expression-language/expression-language";
+import { getPredefinedExpression } from "src/app/expression-language/predefined-expressions";
+import { loadCodeForExpression } from "src/app/expression-language/expression-code-load";
+import { InterpreterDataSource } from "src/app/expression-language/interpreter-data-source";
+
+import { SpectrumEnergyCalibration } from "src/app/models/BasicTypes";
+import { periodicTableDB } from "src/app/periodic-table/periodic-table-db";
+import { ExpressionDataSource } from "../models/expression-data-source";
+import { RegionSettings } from "../../roi/models/roi-region";
+import { ROIShape } from "../../roi/components/roi-shape/roi-shape.component";
+import { PredefinedROIID } from "src/app/models/RegionOfInterest";
+import { BuiltInTags } from "../../tags/models/tag.model";
 import { DataModuleVersionWithRef, DataSourceParams, DataUnit, LoadedSources, RegionDataResultItem, RegionDataResults, WidgetError } from "../models/widget-data-source";
-import { DataSourceParams as APIDataSourceParams, DataUnit as APIDataUnit } from "src/app/generated-protos/expression-calculate";
+
+import { httpErrorToString, SentryHelper } from "src/app/utils/utils";
+import { Colours, RGBA } from "src/app/utils/colours";
+
 import { ExpressionOutputReq } from "src/app/generated-protos/expression-calculate-msgs";
 import { JobStatus_Status } from "src/app/generated-protos/job";
+import { ScanListReq, ScanListResp } from "src/app/generated-protos/scan-msgs";
+import { MemDataQueryResult, MemPMCDataValue, MemPMCDataValues, MemRegionSettings } from "src/app/generated-protos/memoisation";
+import { RegionOfInterestGetReq, RegionOfInterestGetResp } from "src/app/generated-protos/roi-msgs";
+import { ROIItemDisplaySettings } from "src/app/generated-protos/roi";
+import { ExpressionGetReq, ExpressionGetResp, ExpressionWriteExecStatReq } from "src/app/generated-protos/expression-msgs";
+import { DataExpression } from "src/app/generated-protos/expressions";
 
+import { environment } from "src/environments/environment";
 
 @Injectable({
   providedIn: "root",
@@ -85,6 +88,8 @@ export class WidgetDataService {
   //        doesn't do anything really!
   private _inFluxSingleQueryResultCache: Map<string, Observable<DataQueryResult>> = new Map<string, Observable<DataQueryResult>>();
 
+  //private _debugQueryResolution = new Map<string, string[]>();
+
   constructor(
     private _dataService: APIDataService,
     private _cachedDataService: APICachedDataService,
@@ -96,7 +101,17 @@ export class WidgetDataService {
     private _authService: AuthService,
     private _analysisLayoutService: AnalysisLayoutService
   ) {}
+/*
+  private setDebugQueryResolution(cacheKey: string, resolution: string) {
+    let res = this._debugQueryResolution.get(cacheKey);
+    if (res === undefined) {
+      res = [];
+    }
 
+    res.push(resolution);
+    this._debugQueryResolution.set(cacheKey, res);
+  }
+*/
   // This queries data based on parameters. The assumption is it either returns null, or returns an array with the same
   // amount of items as the input parameters array (what). This is required because code calling this can then know which
   // DataSourceParams is associated with which returned value. The result array may contain null items, but the length
@@ -110,7 +125,7 @@ export class WidgetDataService {
     // Query each one separately and combine results at the end
     const exprResult$: Observable<DataQueryResult>[] = [];
     for (const query of what) {
-      exprResult$.push(this.getDataSingle(query, allowAnyResponse));
+      exprResult$.push(this.getDataForSingleQuery(query, allowAnyResponse));
     }
 
     // Now wait for all expressions to complete
@@ -187,7 +202,7 @@ export class WidgetDataService {
       queryList.push(
         this._cachedDataService.getRegionOfInterest(RegionOfInterestGetReq.create({ id: query.roiId })).pipe(
           catchError(err => {
-            throw new Error(`Failed to load expression: ${query.roiId} - ${err}`);
+            throw new Error(`Failed to load roi: ${query.roiId} - ${err}`);
           })
         )
       );
@@ -200,7 +215,20 @@ export class WidgetDataService {
       // so instead, we query the bulk spectrum and save its stats - this way our cache key is unique to the downlinked
       // data, not a time stamp
 
+      // NOTE: 2026 Nov on eve of releasing V5:
+      // Back-end expression handling now has to match this. There it looks like the spectrum time is always 0
+      // so we just return 0, while the important thing is getting the normal and dwell counts correct, so we
+      // go back to the scan list again. If a downlink happens and a partial scan completes, the number of normal/
+      // dwell spectra should change so should result in a cache miss and we'll regenerate. That's what the back
+      // end calc is doing anyway!
       scanIdIdx = queryList.length;
+      queryList.push(
+        this._cachedDataService.getScanList(ScanListReq.create({ searchFilters: { scanId: query.scanId } })).pipe(
+          catchError(err => {
+            throw new Error(`Failed to load scan: ${query.scanId} - ${err}`);
+          })
+        )
+      );
     }
 
     if (queryList.length <= 0) {
@@ -208,7 +236,7 @@ export class WidgetDataService {
     }
 
     return combineLatest(queryList).pipe(
-      map((result: (ExpressionGetResp | RegionOfInterestGetResp | SpectrumResp)[]) => {
+      map((result: (ExpressionGetResp | RegionOfInterestGetResp | ScanListResp)[]) => {
         let appendKey = "";
 
         if (exprIdIdx >= 0) {
@@ -226,9 +254,10 @@ export class WidgetDataService {
         }
 
         if (scanIdIdx >= 0) {
-          const s = result[scanIdIdx] as SpectrumResp;
-          if (s) {
-            appendKey += `,spectra:${s.normalSpectraForScan},${s.dwellSpectraForScan},${s.timeStampUnixSec}`;
+          const s = result[scanIdIdx] as ScanListResp;
+          if (s && s.scans.length == 1) {
+            const counts = s.scans[0].contentCounts;
+            appendKey += `,spectra:${counts["NormalSpectra"]},${counts["DwellSpectra"]},0`;
           }
         }
 
@@ -237,99 +266,30 @@ export class WidgetDataService {
     );
   }
 
-  private getDataSingle(query: DataSourceParams, allowAnyResponse: boolean): Observable<DataQueryResult> {
-    if (!environment.runExpressionsOnBackEnd || DataExpressionId.isPredefinedExpression(query.exprId) || DataExpressionId.isUnsavedExpressionId(query.exprId)) {
-      return this.getMemoisedData(query, allowAnyResponse);
-    }
+  // We can retrieve this via 3 ways:
+  // - Cached (memoised) via key lookup
+  // - Calculate locally in browser
+  // - Calculate on server
+  // - In-Flux cached (if it was recently requested and is still in-flight we queue
+  //   up to wait on the result).
+  // Previously we only had local+memoisation but now that we can request from the
+  // server we have some more complexity here.
+  //
+  // This retrieves it through one of the means above. First we check if it's in-flight
+  // and if so, queue up there.
+  // Then it checks if it's cachable and if so, checks the cache.
+  // If that's not found, it checks if it's local-only or server calculated, and does
+  // the approriate job. If it retrieves a valid result, it saves it in the cache (if it's cachable)
 
-    console.warn(`getDataSingle for expression: ${query.exprId}...`);
-    // We go straight to the back-end for these - it gives us a cache key and tells us if it's available yet
-    const backEndCalc$ = this._dataService.sendExpressionOutputRequest(ExpressionOutputReq.create({
-      request: {
-        scanId: query.scanId,
-        quantId: query.quantId,
-        expressionId: query.exprId,
-        roiId: query.roiId,
-        units: query.units, 
-      }
-    }));
-    
-    return combineLatest([
-      backEndCalc$,
-      this._roiService.getRegionSettings(query.roiId)
-    ]).pipe(
-      switchMap(resps => {
-        const resp = resps[0];
-        const roiSettings = resps[1];
-
-        console.info(`  >> Expression output request for ${query.exprId} returned key=${resp.key}, jobId=${resp.jobId}`);
-
-        if (!resp.jobId || resp.jobId.length <= 0) {
-          console.info(`  >> Expression output was available, queried right away`);
-
-          // Query it right away
-          const obs = this.getDataWithMemoisation(query, allowAnyResponse, resp.key);
-
-          // Add to our in-flux cache
-          this._inFluxSingleQueryResultCache.set(resp.key, obs); // Make sure any obs going in here has shareReplay in its pipe
-          return obs.pipe(
-            map(queryResult => {
-              queryResult.region = roiSettings;
-              return queryResult;
-            })
-          );
-        }
-
-        // It's not available, so it's being calculated. We need to wait for an update message saying the job with the given key has completed!
-        // Here we wait for that and query when that's happened...
-        console.info(`  >> Expression output was NOT available, waiting for job ${resp.jobId} to complete...`);
-        return this._dataService.waitForJobCompletion(resp.jobId).pipe(
-          switchMap(jobStatus => {
-            console.info(`  >> Expression output job ${resp.jobId} completed, querying memoised output...`);
-            if (jobStatus.jobId != resp.jobId) {
-              throw new Error(`Received incorrect job id when waiting on expression outputs. Expected ${resp.jobId}, got ${jobStatus.jobId}`)
-            }
-
-            if (jobStatus.status != JobStatus_Status.COMPLETE) {
-              throw new Error("Job failed to complete: " + jobStatus.message)
-            }
-
-            return this.getDataWithMemoisation(query, allowAnyResponse, resp.key).pipe(
-              map(queryResult => {
-                queryResult.region = roiSettings;
-                return queryResult;
-              }),
-              catchError(err => {
-                console.error(httpErrorToString(err, "Failed to retrieve memoised expression output"));
-                throw err;
-              })
-            );
-          }),
-          catchError(err => {
-            console.error(httpErrorToString(err, "Error requesting expression output after notification that it's available"));
-            throw err;
-          })
-        )
-      }
-    ));
-  }
-
-  private getMemoisedData(query: DataSourceParams, allowAnyResponse: boolean): Observable<DataQueryResult> {
-    // Here we have our first level of caching. This is because a widget can be re-inited/updated due to many things
-    // such as UI refresh/colours or settings loading, etc. We don't want each to trigger a whole new run of an
-    // expression, so check if we already have an observable we can return for this
+  // Why so much caching?
+  // This is because a widget can be re-inited/updated due to many things such as UI refresh/colours
+  // or settings loading, etc. We don't want each to trigger a whole new run of an expression, so
+  // check if we already have an observable we can return for this
+  private getDataForSingleQuery(query: DataSourceParams, allowAnyResponse: boolean): Observable<DataQueryResult> {
+    // Generate cache key first
     return this.makeCacheKey(query, allowAnyResponse).pipe(
-      concatMap((cacheKey: string) => {
-        const cached = this._inFluxSingleQueryResultCache.get(cacheKey);
-        if (cached) {
-          return cached;
-        }
-
-        const obs = this.getDataWithMemoisation(query, allowAnyResponse, cacheKey);
-
-        // Add to our in-flux cache
-        this._inFluxSingleQueryResultCache.set(cacheKey, obs); // Make sure any obs going in here has shareReplay in its pipe
-        return obs;
+      switchMap((cacheKey: string) => {
+        return this.getDataForSingleQueryKey(query, allowAnyResponse, cacheKey);
       }),
       catchError(err => {
         // Failed to make the cache key, so some request for data failed... form an error that can be displayed for this exact expression
@@ -357,46 +317,174 @@ export class WidgetDataService {
     );
   }
 
-  private getDataWithMemoisation(query: DataSourceParams, allowAnyResponse: boolean, cacheKey: string): Observable<DataQueryResult> {
-    // If it's not memomisable, just return the calculated value straight away
-    if (environment.disableExpressionMemoisation || DataExpressionId.isPredefinedExpression(query.exprId) || DataExpressionId.isUnsavedExpressionId(query.exprId)) {
-      return this.getDataSingleCalculate(query, allowAnyResponse, cacheKey);
+  private getDataForSingleQueryKey(query: DataSourceParams, allowAnyResponse: boolean, cacheKey: string): Observable<DataQueryResult> {
+    // If it's in-flux
+    const cached = this._inFluxSingleQueryResultCache.get(cacheKey);
+    if (cached) {
+      // Return this observable so we queue on that
+      //this.setDebugQueryResolution(cacheKey, "in-flux");
+      return cached;
     }
 
-    // Try the local cache first
-    // TODO: what if expression or ROI is edited??? We need to either clear the cache or store timestamps!
-    return this._memoisationService.getMemoised(cacheKey).pipe(
-      map((item: MemoisedItem) => {
-        // We got something! return this straight away...
-        console.info("Query restored from memoised result: " + cacheKey);
+    // Check if we MUST run it locally
+    const mustRunLocally = DataExpressionId.isPredefinedExpression(query.exprId) ||
+      DataExpressionId.isUnsavedExpressionId(query.exprId);
 
-        // Also delete from in flux cache here! It gets added before we know if it's in memory yet
+    // Check if it can be memoised - if it must run locally we DON'T memoise
+    // but there's also a flag to disable memoisation (for debugging mainly)
+    const canMemoise = !environment.disableExpressionMemoisation || !mustRunLocally;
+
+    // If we can't memoise, run the query - this will do it either server-based or via local calculation
+    let obs: Observable<DataQueryResult>;
+    if (!canMemoise) {
+      obs = this.getDataForSingleQueryCalculate(query, allowAnyResponse, cacheKey, mustRunLocally, canMemoise);
+    } else {
+      // Try the local cache first
+      obs = this.getMemoisedWithRegion(cacheKey, query.roiId).pipe(
+        // tap(x => {
+        //   this.setDebugQueryResolution(cacheKey, "memoised");
+        // }),
+        catchError(err => {
+          // This may have already logged something in memoisation service, but here we make sure we don't send to sentry
+          // if not needed
+          // This should've worked...
+          //if (!(err instanceof WSError) || (err as WSError).status != ResponseStatus.WS_NOT_FOUND) {
+          // But instanceof says it's not a WSError and the cast also fails, so we just check it textually
+          const msg = `Error reading ${cacheKey} from memoisationService.get: ${err}. Will calculate instead`;
+          if (err && err.message.indexOf(" Not Found") < 0) {
+            SentryHelper.logMsg(true, msg);
+          } else {
+            // Just log it locally
+            console.warn(msg);
+          }
+
+          // No matter what the error was, we need to now calculate this through whatever means is available
+          return this.getDataForSingleQueryCalculate(query, allowAnyResponse, cacheKey, mustRunLocally, canMemoise);
+        }),
+      );
+    }
+
+    // Add to our in-flux cache
+    this._inFluxSingleQueryResultCache.set(cacheKey, obs); // Make sure any obs going in here has shareReplay in its pipe
+
+    return obs.pipe(
+      shareReplay(1), // VERY important, without this we run them individually and it defeats the use of _inFluxSingleQueryResultCache
+      tap(x => {
+        // We succeeded, remove it from the in flux cache as we want subsequent ones to run a new one
         this._inFluxSingleQueryResultCache.delete(cacheKey);
-
-        return this.fromMemoised(item.data);
       }),
       catchError(err => {
-        // This may have already logged something in memoisation service, but here we make sure we don't send to sentry
-        // if not needed
-        // This should've worked...
-        //if (!(err instanceof WSError) || (err as WSError).status != ResponseStatus.WS_NOT_FOUND) {
-        // But instanceof says it's not a WSError and the cast also fails, so we just check it textually
-        const msg = `Error reading ${cacheKey} from memoisationService.get: ${err}. Will calculate instead`;
-        if (err && err.message.indexOf(" Not Found") < 0) {
-          SentryHelper.logMsg(true, msg);
-        } else {
-          // Just log it locally
-          console.warn(msg);
-        }
-
-        // No matter what the error was, we need to now calculate this locally
-        return this.getDataSingleCalculate(query, allowAnyResponse, cacheKey);
-      }),
-      shareReplay(1) // VERY important, without this we run them individually and it defeats the use of _inFluxSingleQueryResultCache
+        // Failed - don't cache broken stuff!
+        this._inFluxSingleQueryResultCache.delete(cacheKey);
+        return throwError(() => err);
+      })
     );
   }
 
-  private getDataSingleCalculate(query: DataSourceParams, allowAnyResponse: boolean, cacheKey: string): Observable<DataQueryResult> {
+  private getMemoisedWithRegion(cacheKey: string, roiId: string) {
+    // TODO: what if expression or ROI is edited??? We need to either clear the cache or store timestamps!
+    return combineLatest([
+      this._roiService.getRegionSettings(roiId),
+      this._memoisationService.getMemoised(cacheKey)
+    ]).pipe(
+      map(resps => {
+        const roiSettings = resps[0];
+        const memoItem = resps[1];
+        // We got something! return this straight away...
+        console.info("Query restored from memoised result: " + cacheKey);
+
+        const result = this.fromMemoised(memoItem.data);
+        result.region = roiSettings;
+
+        return result;
+      })
+    );
+  }
+
+  private getDataForSingleQueryCalculate(
+    query: DataSourceParams,
+    allowAnyResponse: boolean,
+    cacheKey: string,
+    runLocally: boolean,
+    canMemoise: boolean): Observable<DataQueryResult> {
+    // Here we decide if we're sending it for local calculation vs back-end
+    if (!environment.runExpressionsOnBackEnd || runLocally) {
+      //this.setDebugQueryResolution(cacheKey, "calc:local");
+      return this.getDataForSingleQueryCalculateLocally(query, allowAnyResponse, cacheKey, canMemoise);
+    }
+    //this.setDebugQueryResolution(cacheKey, "calc:back-end");
+    return this.getDataForSingleQueryCalculateBackEnd(query, cacheKey);
+  }
+
+  private getDataForSingleQueryCalculateBackEnd(query: DataSourceParams, cacheKey: string): Observable<DataQueryResult> {
+    console.log(`getDataForSingleQueryCalculateBackEnd for expression: ${query.exprId}...`);
+
+    // We go straight to the back-end for these - it gives us a cache key and tells us if it's available yet
+    const backEndCalc$ = this._dataService.sendExpressionOutputRequest(ExpressionOutputReq.create({
+      request: {
+        scanId: query.scanId,
+        quantId: query.quantId,
+        expressionId: query.exprId,
+        roiId: query.roiId,
+        units: query.units, 
+      }
+    }));
+    
+    return backEndCalc$.pipe(
+      switchMap(resp => {
+        console.info(`  >> Expression output request for ${query.exprId} returned key=${resp.key}, jobId=${resp.jobId}`);
+
+        if (!resp.jobId || resp.jobId.length <= 0) {
+          console.info(`  >> Expression output was available, querying right away`);
+
+          if (resp.key != cacheKey) {
+            throw new Error(`Expression output (available) returned key ${resp.key}, expected ${cacheKey}`);
+          }
+
+          // Query it right away
+          return this.getMemoisedWithRegion(resp.key, query.roiId).pipe(
+            catchError(err => {
+              console.error(httpErrorToString(err, "Failed to retrieve previously-computed memoised expression output"));
+              throw err;
+            })
+          );
+        }
+
+        // It's not available, so it's being calculated. We need to wait for an update message saying the job with the given key has completed!
+        // Here we wait for that and query when that's happened...
+        console.info(`  >> Expression output was NOT available, waiting for job ${resp.jobId} to complete...`);
+        return this._dataService.waitForJobCompletion(resp.jobId).pipe(
+          switchMap(jobStatus => {
+            console.info(`  >> Expression output job ${resp.jobId} completed, querying memoised output...`);
+            if (jobStatus.jobId != resp.jobId) {
+              throw new Error(`Received incorrect job id when waiting on expression outputs. Expected ${resp.jobId}, got ${jobStatus.jobId}`)
+            }
+
+            if (jobStatus.status != JobStatus_Status.COMPLETE) {
+              throw new Error("Job failed to complete: " + jobStatus.message)
+            }
+
+            if (resp.key != cacheKey) {
+              throw new Error(`Expression output (complete) returned key ${resp.key}, expected ${cacheKey}`);
+            }
+
+            return this.getMemoisedWithRegion(resp.key, query.roiId).pipe(
+              catchError(err => {
+                console.error(httpErrorToString(err, `Failed to retrieve memoised expression output from job ${resp.jobId}`));
+                throw err;
+              })
+            );
+          }),
+          catchError(err => {
+            console.error(httpErrorToString(err, "Error requesting expression output after notification that it's available"));
+            throw err;
+          })
+        )
+      }
+    ));
+  }
+
+  private getDataForSingleQueryCalculateLocally(query: DataSourceParams, allowAnyResponse: boolean, cacheKey: string, canMemoise: boolean): Observable<DataQueryResult> {
     // Firstly, we need the expression being run - note it could be a "predefined" one, so we have some
     // special handling here that ends up just returning an expression!
     return this.getExpression(query.exprId).pipe(
@@ -422,12 +510,8 @@ export class WidgetDataService {
                   result.resultValues = WidgetDataService.filterForPMCs(result.resultValues, new Set<number>(roiSettings.region.scanEntryIndexesEncoded));
                 }
 
-                // Remove from cache, we only want to cache while it's running, subsequent ones should
-                // re-run it
-                this._inFluxSingleQueryResultCache.delete(cacheKey);
-
                 // Also, add to memoisation cache
-                if (!DataExpressionId.isPredefinedExpression(query.exprId) && !DataExpressionId.isUnsavedExpressionId(query.exprId) && result.isPMCTable) {
+                if (canMemoise && result.isPMCTable) {
                   // If this expression used readMap() we don't cache its output because the assumption is it'll use something
                   // computationally heavy that's saved in a map, and anything it does is just light on top of that
                   const savedMaps = result.dataRequired.filter(dataType => DataQueryResult.isDataTypeSavedMap(dataType));
@@ -452,9 +536,6 @@ export class WidgetDataService {
             );
           }),
           catchError(err => {
-            // Make sure we don't have broken stuff cached!
-            this._inFluxSingleQueryResultCache.delete(cacheKey);
-
             let errorMsg = httpErrorToString(err, "Expression error"); // We use this function because it can decode many kinds of error class/type
 
             // Show what expression it was

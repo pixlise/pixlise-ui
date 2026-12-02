@@ -1,4 +1,18 @@
-## 5.0.0 (LATEST)
+## 5.3.0 (LATEST)
+
+### New features
+- Back-end improvements for running in new environments like logging time stamps, cleanup of EC2 resources after completion
+- Temporarily disabled server-side expression calculation to diagnose issue with server performance for large scans
+
+### Bug Fixes
+- Performance improvements for UI where it was previously re-requesting expressions to be calculated many times over it now queues them
+
+## 5.2.0 (2026-11-30)
+
+### Bug Fixes
+- Fixing issue with binary/ternary charts not displaying due to region display data not being present
+
+## 5.1.0 (2026-11-29)
 
 ### New features
 - At long last we've now got a generic "job runner" capability to the PIXLISE back-end. Jobs can be scheduled to run periodically or on downlink. Users who have access will now see a new "Job Manager" menu item on their user menu (top-right of PIXLISE once logged in). All job running functionality has been converted to use this and the job management page will be the primary way to make sense of what is being run. Going forward, auto-quants now need to be configured as scheduled jobs, so if they are misconfigured we won't see them generated! The job runner is able to calculate quantifications using PIQUANT, calculate and "memoise" Lua expression outputs (thereby removing that burden from the PIXLISE client and running it single-threaded in the browser!) and the newest addition:
