@@ -21,6 +21,8 @@ export type WidgetImageRenderOptions = {
   signal?: AbortSignal;
   onPhase?: (phase: WidgetRenderPhase) => void;
   preferTransparentBackground?: boolean;
+  size?: { width: number; height: number };
+  preferredResolution?: string;
 };
 
 const UNSUPPORTED_WIDGET_TYPES = new Set(["quant-table", "text-view", "parallel-coordinates-plot", "scan-3d-view", "context-image2"]);
@@ -58,7 +60,7 @@ export class WidgetImageRendererService {
     }
 
     const cacheTracker = new TransientCacheTracker([this._memoisationService, this._contextImageDataService]);
-    const host = this.createOffscreenHost();
+    const host = this.createOffscreenHost(options.size);
     let ref: ComponentRef<WidgetComponent> | null = null;
 
     try {
@@ -73,9 +75,12 @@ export class WidgetImageRendererService {
       if (options.preferTransparentBackground ?? true) {
         this.selectTransparentBackground(exportOptions);
       }
+      if (options.preferredResolution) {
+        this.selectResolution(exportOptions, options.preferredResolution);
+      }
 
       if (exportConfig?.showPreview) {
-        this.setHostSize(host, this.getPreviewSize(exportOptions));
+        this.setHostSize(host, options.size || this.getPreviewSize(exportOptions));
         instance.updateExportOptions?.(exportOptions, chartOptions);
       }
 
@@ -120,12 +125,12 @@ export class WidgetImageRendererService {
     }
   }
 
-  private createOffscreenHost(): HTMLElement {
+  private createOffscreenHost(size: { width: number; height: number } = DEFAULT_SIZE): HTMLElement {
     const host = document.createElement("div");
     host.setAttribute("aria-hidden", "true");
     // Must be laid out (not display:none) so canvases get a real size, but kept out of view and interaction
     host.style.cssText = "position:fixed;left:-100000px;top:0;pointer-events:none;opacity:0;z-index:-1;";
-    this.setHostSize(host, DEFAULT_SIZE);
+    this.setHostSize(host, size);
     document.body.appendChild(host);
     return host;
   }
@@ -147,6 +152,13 @@ export class WidgetImageRendererService {
     const background = exportOptions.find(opt => opt.id === "background");
     if (background?.dropdownOptions?.some(opt => opt.id === "transparent")) {
       background.selectedOption = "transparent";
+    }
+  }
+
+  private selectResolution(exportOptions: WidgetExportOption[], resolution: string): void {
+    const resolutionOption = exportOptions.find(opt => opt.id === "resolution");
+    if (resolutionOption?.dropdownOptions?.some(opt => opt.id === resolution)) {
+      resolutionOption.selectedOption = resolution;
     }
   }
 

@@ -405,6 +405,19 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
     this.updateDataProductsCount();
   }
 
+  selectTemplateOption({ option, event }: { option: WidgetExportOption; event: File }): void {
+    this.errorMessage = "";
+
+    option.templateFile = event;
+    option.selected = true;
+
+    if (option.updateCounts) {
+      this.mapNewDataProductCounts(option.updateCounts, option.selected);
+    }
+
+    this.updateDataProductsCount();
+  }
+
   selectImagesOption({ option, event }: { option: WidgetExportOption; event: string[] }, isDataProduct: boolean = false): void {
     this.errorMessage = "";
 
@@ -611,6 +624,7 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
     this.addFilesToZip(zip, "Images", data.images, ".png", true);
     this.addFilesToZip(zip, "Images", data.tiffImages, ".tif", true);
     this.addFilesToZip(zip, "Workspace Charts", data.chartImages, ".png", true);
+    this.addFilesToZip(zip, "Slides", data.pptxFiles, ".pptx");
 
     if (data.interactiveCanvas) {
       const canvas = this.previewWidgetContainer?.nativeElement?.querySelector("canvas");

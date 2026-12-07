@@ -438,6 +438,18 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
           },
         },
         {
+          id: "powerpointSlides",
+          name: "PowerPoint Slides .pptx",
+          type: "template",
+          templateAccept: ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          description:
+            "Fill a PowerPoint template with charts from this workspace. Text boxes containing <tab>-<chart type>-<count> (eg 0-context-image-1) are replaced by that chart",
+          selected: false,
+          updateCounts: (selection, selected) => {
+            return { powerpointSlides: selection?.dataProducts["powerpointSlides"]?.templateFile ? 1 : 0 };
+          },
+        },
+        {
           id: "images",
           name: "Context Images .png",
           type: "images",
@@ -484,8 +496,10 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
           requests.push(this._exporterService.getContextImages(request.dataProducts["images"].selectedImagePaths, includeRawTIFFs));
         }
 
-        if (request.dataProducts["workspaceChartImages"]?.selected) {
-          requests.push(this.exportWorkspaceChartImages());
+        const exportChartImages = !!request.dataProducts["workspaceChartImages"]?.selected;
+        const pptxTemplate = request.dataProducts["powerpointSlides"]?.selected ? request.dataProducts["powerpointSlides"]?.templateFile || null : null;
+        if (exportChartImages || pptxTemplate) {
+          requests.push(this.exportWorkspaceCharts(exportChartImages, pptxTemplate));
         }
 
         if (requests.length === 0) {
@@ -535,7 +549,7 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
     });
   }
 
-  private exportWorkspaceChartImages(): Observable<WidgetExportData> {
+  private exportWorkspaceCharts(chartImages: boolean, pptxTemplate: File | null): Observable<WidgetExportData> {
     this._chartExportAbort?.abort();
     const abort = new AbortController();
     this._chartExportAbort = abort;
@@ -547,8 +561,9 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
     this.progressTracker = tracker;
 
     return this._chartImageExporter
-      .exportAllCharts(
+      .exportCharts(
         this._injector,
+        { chartImages, pptxTemplate, pptxFileName: pptxTemplate?.name },
         progress => {
           this.progressPercent = progress.percent;
           this.progressMessage = progress.message;
@@ -562,7 +577,7 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
             const details = result.failed.map(failure => `${failure.label}: ${failure.reason}`).join("\n");
             this._snackService.openWarning(`${result.failed.length} chart(s) could not be exported`, details);
           }
-          return { chartImages: result.files };
+          return { chartImages: result.files, pptxFiles: result.pptxFiles };
         }),
         finalize(() => {
           tracker.finish(abort.signal.aborted ? "cancelled" : "complete");

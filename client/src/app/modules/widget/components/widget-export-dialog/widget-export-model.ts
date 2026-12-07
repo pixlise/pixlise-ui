@@ -15,7 +15,7 @@ import { DataExpression } from "../../../../generated-protos/expressions";
 
 export const EXPORT_PREVIEW_ID_PREFIX = "export-preview-";
 
-export type WidgetExportOptionType = "checkbox" | "multiswitch" | "dropdown" | "regions" | "expressions" | "images" | "number";
+export type WidgetExportOptionType = "checkbox" | "multiswitch" | "dropdown" | "regions" | "expressions" | "images" | "number" | "template";
 
 export type UpdateCountsFn = (selection: WidgetExportRequest, selected: boolean) => Record<string, number>;
 
@@ -59,6 +59,10 @@ export type WidgetExportOption = {
 
   // For image picker
   selectedImagePaths?: string[];
+
+  // For template file picker
+  templateFile?: File | null;
+  templateAccept?: string;
 
   selectedRegions?: ROIItemSummary[];
   selectedExpressions?: DataExpression[];
@@ -122,7 +126,7 @@ export type WidgetExportFile = {
   data: any;
 };
 
-export const WIDGET_EXPORT_DATA_KEYS = ["csvs", "txts", "images", "tiffImages", "msas", "luas", "mds", "chartImages"];
+export const WIDGET_EXPORT_DATA_KEYS = ["csvs", "txts", "images", "tiffImages", "msas", "luas", "mds", "chartImages", "pptxFiles"];
 export type WidgetExportData = {
   csvs?: WidgetExportFile[];
   txts?: WidgetExportFile[];
@@ -132,6 +136,7 @@ export type WidgetExportData = {
   luas?: WidgetExportFile[];
   mds?: WidgetExportFile[];
   chartImages?: WidgetExportFile[];
+  pptxFiles?: WidgetExportFile[];
   interactiveCanvas?: boolean;
   interactiveKey?: boolean;
 };

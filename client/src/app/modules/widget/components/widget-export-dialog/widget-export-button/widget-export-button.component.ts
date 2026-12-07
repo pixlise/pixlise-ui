@@ -61,6 +61,7 @@ export class WidgetExportButtonComponent implements OnInit, OnChanges {
   @Output() selectROIsOption = new EventEmitter<any>();
   @Output() selectExpressionsOption = new EventEmitter<any>();
   @Output() selectImagesOption = new EventEmitter<any>();
+  @Output() selectTemplateOption = new EventEmitter<any>();
   @Output() updateValue = new EventEmitter<any>();
   @Output() selectColor = new EventEmitter<any>();
   @Input() toggleable?: boolean = false;
@@ -226,6 +227,16 @@ export class WidgetExportButtonComponent implements OnInit, OnChanges {
         this.onSelectExpressionsOption(response.selectedExpressions);
       }
     });
+  }
+
+  onTemplateFileChosen(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] || null;
+    // Clear so picking the same file again still fires a change
+    input.value = "";
+    if (file && this.option) {
+      this.selectTemplateOption.emit({ option: this.option, event: file });
+    }
   }
 
   onOpenImagePicker() {
