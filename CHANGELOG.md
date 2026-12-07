@@ -1,4 +1,10 @@
-## 5.3.0 (LATEST)
+## 5.4.0 (LATEST)
+
+### Bug Fixes
+- Fixing pseudo-intensity requests for partial-downloaded datasets
+- Fixing spectrum-range and bulk spectra display for partial-downloaded datasets
+
+## 5.3.0 (2026-12-02)
 
 ### New features
 - Back-end improvements for running in new environments like logging time stamps, cleanup of EC2 resources after completion
