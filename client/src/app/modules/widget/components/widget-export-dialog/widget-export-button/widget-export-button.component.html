@@ -210,7 +210,7 @@ POSSIBILITY OF SUCH DAMAGE.
       [matTooltip]="option.templateFile ? 'Template: ' + option.templateFile.name : option.description"
       [matTooltipShowDelay]="option.disabled ? 200 : 500"
       [disabled]="!!option.disabled"
-      (onClick)="templateInput.click()"
+      (onClick)="onSelectTemplate(templateInput)"
       [notificationCount]="option.templateFile ? 1 : 0"
       >Select Template
     </push-button>

@@ -28,8 +28,21 @@ export type ChartImageExportResult = {
   failed: { label: string; reason: string }[];
 };
 
+// A chart that can be placed in a PowerPoint template
+export type WorkspaceChartOption = {
+  tag: string;
+  name: string;
+  typeName: string;
+  tabIndex: number;
+  tabName: string;
+};
+
 type ChartTarget = {
   widget: WidgetLayoutConfiguration;
+  chartName: string;
+  typeName: string;
+  tabIndex: number;
+  tabName: string;
   folderName: string;
   fileName: string;
   label: string;
@@ -74,6 +87,16 @@ export class WorkspaceChartImageExporterService {
     return this.getTargets().length;
   }
 
+  getChartOptions(): WorkspaceChartOption[] {
+    return this.getTargets().map(target => ({
+      tag: target.tagKey,
+      name: target.chartName,
+      typeName: target.typeName,
+      tabIndex: target.tabIndex,
+      tabName: target.tabName,
+    }));
+  }
+
   exportCharts(
     injector: EnvironmentInjector,
     request: WorkspaceChartExportRequest,
@@ -114,6 +137,10 @@ export class WorkspaceChartImageExporterService {
 
         targets.push({
           widget,
+          chartName,
+          typeName,
+          tabIndex: visibleTabIdx,
+          tabName,
           folderName,
           fileName,
           label: `${chartName} (${tabName})`,

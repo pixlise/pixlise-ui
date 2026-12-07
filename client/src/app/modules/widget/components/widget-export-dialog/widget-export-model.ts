@@ -63,6 +63,7 @@ export type WidgetExportOption = {
   // For template file picker
   templateFile?: File | null;
   templateAccept?: string;
+  previewTemplate?: (file: File) => Observable<File | null>;
 
   selectedRegions?: ROIItemSummary[];
   selectedExpressions?: DataExpression[];

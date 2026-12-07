@@ -1,0 +1,143 @@
+<!--
+Copyright (c) 2018-2022 California Institute of Technology (“Caltech”). U.S.
+Government sponsorship acknowledged.
+All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+* Neither the name of Caltech nor its operating division, the Jet Propulsion
+  Laboratory, nor the names of its contributors may be used to endorse or
+  promote products derived from this software without specific prior written
+  permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+-->
+
+<ng-template #chartSelect let-slot="slot">
+  <mat-select
+    class="chart-select"
+    panelClass="pptx-chart-select-panel"
+    [value]="assignments.get(slot.id)"
+    [class.unmatched]="isUnmatchedSelection(slot)"
+    (selectionChange)="onAssign(slot, $event.value)">
+    <mat-select-trigger>{{ getSelectionLabel(slot) }}</mat-select-trigger>
+    <mat-option [value]="NO_CHART">{{ slot.kind === "picture" ? "Keep Image" : "Don't Replace" }}</mat-option>
+    <mat-option *ngIf="isMissingTag(slot)" [value]="slot.originalTag">{{ slot.originalTag }} (not in workspace)</mat-option>
+    <mat-optgroup *ngFor="let group of chartGroups" [label]="'Tab ' + group.tabIndex + ': ' + group.tabName">
+      <mat-option *ngFor="let chart of group.charts" [value]="chart.tag">
+        {{ chart.name }} <span class="chart-tag">{{ chart.tag }}</span>
+      </mat-option>
+    </mat-optgroup>
+  </mat-select>
+</ng-template>
+
+<div class="dlg-border-with-backdrop pptx-template-dlg">
+  <header>
+    <h1>PowerPoint Template</h1>
+    <div class="file-row">
+      <span class="file-name" [title]="fileName">{{ fileName }}</span>
+      <input #fileInput type="file" hidden accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" (change)="onChooseFile($event)" />
+      <push-button buttonStyle="outline" (onClick)="fileInput.click()">Change File</push-button>
+    </div>
+  </header>
+
+  <div *ngIf="loading" class="status"><wait-spinner></wait-spinner><span>Reading template...</span></div>
+  <div *ngIf="errorMessage" class="status error">{{ errorMessage }}</div>
+
+  <ng-container *ngIf="!loading && currentSlide">
+    <div #previewContainer class="preview-container">
+      <div class="slide-frame" [style.width.px]="previewWidth" [style.height.px]="previewHeight">
+        <div class="slide" [ngStyle]="currentSlide.style">
+          <div *ngFor="let element of currentSlide.elements" class="element" [ngStyle]="element.style" [class.slot]="!!element.slot">
+            <img *ngIf="element.imageUrl" class="element-image" [src]="element.imageUrl" alt="" />
+            <span *ngIf="element.label" class="element-label">{{ element.label }}</span>
+            <div *ngIf="element.paragraphs.length > 0" class="element-text" [ngStyle]="element.textStyle">
+              <div *ngFor="let p of element.paragraphs" class="paragraph" [ngStyle]="p.style">{{ p.text }}</div>
+            </div>
+
+            <ng-container *ngIf="element.slot as slot">
+              <div *ngIf="slot.kind === 'tag'" class="slot-overlay tag-slot" [class.skipped]="assignments.get(slot.id) === NO_CHART">
+                <ng-container *ngTemplateOutlet="chartSelect; context: { slot: slot }"></ng-container>
+              </div>
+              <div *ngIf="slot.kind === 'picture'" class="slot-overlay picture-slot" [class.converted]="convertedPictures.has(slot.id) || assignments.get(slot.id) !== NO_CHART">
+                <ng-container *ngIf="convertedPictures.has(slot.id) || assignments.get(slot.id) !== NO_CHART; else convertButton">
+                  <ng-container *ngTemplateOutlet="chartSelect; context: { slot: slot }"></ng-container>
+                </ng-container>
+                <ng-template #convertButton>
+                  <button class="convert-btn" title="Replace this image with a chart from the workspace" (click)="onConvertPicture(slot)">Use Chart</button>
+                </ng-template>
+              </div>
+            </ng-container>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-nav">
+      <button class="nav-btn" title="Previous slide" [disabled]="currentSlideIdx === 0" (click)="onSelectSlide(currentSlideIdx - 1)">
+        <mat-icon>chevron_left</mat-icon>
+      </button>
+      <div class="slide-numbers">
+        <button
+          *ngFor="let slide of slides; let idx = index"
+          class="slide-number"
+          [class.active]="idx === currentSlideIdx"
+          [class.has-slots]="slide.slotCount > 0"
+          [title]="'Slide ' + slide.number + (slide.slotCount > 0 ? ' (' + slide.slotCount + ' replaceable)' : '')"
+          (click)="onSelectSlide(idx)">
+          {{ slide.number }}
+        </button>
+      </div>
+      <button class="nav-btn" title="Next slide" [disabled]="currentSlideIdx >= slides.length - 1" (click)="onSelectSlide(currentSlideIdx + 1)">
+        <mat-icon>chevron_right</mat-icon>
+      </button>
+    </div>
+
+    <div class="charts-toggle" (click)="chartsExpanded = !chartsExpanded">
+      <mat-icon class="chevron" [class.expanded]="chartsExpanded">chevron_right</mat-icon>
+      <h5>Charts</h5>
+      <span class="charts-summary">{{ placedChartCount }} of {{ totalChartCount }} placed</span>
+    </div>
+    <div *ngIf="chartsExpanded" class="charts">
+      <div class="chart-row header">
+        <span class="col-name">Chart</span>
+        <span class="col-tag">Identifier</span>
+        <span class="col-tab">Tab</span>
+        <span class="col-slides">Slides</span>
+      </div>
+      <div *ngFor="let row of chartRows" class="chart-row" [class.placed]="row.slideNumbers.length > 0">
+        <span class="col-name" [title]="row.name">{{ row.name }}</span>
+        <span class="col-tag">{{ row.tag }}</span>
+        <span class="col-tab" [title]="row.tabName">{{ row.tabIndex }}: {{ row.tabName }}</span>
+        <span class="col-slides">
+          <button *ngFor="let num of row.slideNumbers" class="slide-link" (click)="onSelectSlide(num - 1)">{{ num }}</button>
+          <span *ngIf="row.slideNumbers.length === 0" class="not-placed">-</span>
+        </span>
+      </div>
+      <div *ngIf="chartRows.length === 0" class="chart-row empty">No exportable charts in this workspace</div>
+    </div>
+  </ng-container>
+
+  <div class="gap-separated-horizontal-elements button-container">
+    <push-button buttonStyle="outline" [disabled]="loading || !template" (onClick)="onDownloadTemplate()">Download Template</push-button>
+    <span class="spacer"></span>
+    <push-button buttonStyle="outline" (onClick)="onCancel()">Cancel</push-button>
+    <push-button buttonStyle="yellow" [disabled]="loading || !template" (onClick)="onConfirm()">Confirm</push-button>
+  </div>
+</div>

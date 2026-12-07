@@ -35,14 +35,21 @@ const NS_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationship
 const NS_PKG_RELS = "http://schemas.openxmlformats.org/package/2006/relationships";
 const NS_CONTENT_TYPES = "http://schemas.openxmlformats.org/package/2006/content-types";
 const REL_TYPE_IMAGE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+const REL_TYPE_SLIDE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide";
 const REL_TYPE_LAYOUT = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout";
 const REL_TYPE_MASTER = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster";
+const REL_TYPE_THEME = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/theme";
 const XML_DECLARATION = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+const PPTX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
+export const NO_REPLACE_MARKER = "pixlise:no-replace";
 
 const TAG_REGEX = /^(\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)-(\d+)$/i;
 const SLIDE_PATH_REGEX = /^ppt\/slides\/slide(\d+)\.xml$/;
 
 export const EMU_PER_PIXEL = 9525; // 96 DPI
+export const EMU_PER_POINT = 12700;
+const DEFAULT_SLIDE_SIZE = { width: 12192000, height: 6858000 };
 
 export type PptxChartTag = {
   tag: string;
@@ -52,6 +59,7 @@ export type PptxChartTag = {
 };
 
 export type PptxPlaceholder = PptxChartTag & {
+  slotId: string;
   slideNumber: number;
   x: number;
   y: number;
@@ -65,7 +73,57 @@ export type PptxChartImage = {
   height: number;
 };
 
+export type PptxSlot = {
+  id: string;
+  slideNumber: number;
+  kind: "tag" | "picture";
+  originalTag: string | null;
+  assignedTag: string | null;
+};
+
+export type PptxPreviewParagraph = {
+  text: string;
+  sizePt: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  align: "left" | "center" | "right" | "justify";
+  fontFamily: string;
+};
+
+// Everything in EMU, absolute slide coordinates
+export type PptxPreviewElement = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fill: string;
+  border: string;
+  imageUrl: string;
+  imageMissing: boolean;
+  label: string;
+  paragraphs: PptxPreviewParagraph[];
+  verticalAlign: "top" | "middle" | "bottom";
+  padding: { top: number; right: number; bottom: number; left: number };
+  slotId: string;
+};
+
+export type PptxPreviewSlide = {
+  number: number;
+  background: string;
+  backgroundImageUrl: string;
+  elements: PptxPreviewElement[];
+};
+
 type Bounds = { x: number; y: number; width: number; height: number };
+type Transform = (bounds: Bounds) => Bounds;
+
+type SlideTheme = {
+  colors: Map<string, string>;
+  clrMap: Map<string, string>;
+  majorFont: string;
+  minorFont: string;
+};
 
 type ParsedSlide = {
   path: string;
@@ -73,7 +131,7 @@ type ParsedSlide = {
   doc: Document;
   relsPath: string;
   rels: Document;
-  shapes: { element: Element; placeholder: PptxPlaceholder }[];
+  slotElements: Map<string, Element>;
 };
 
 export function parseChartTag(text: string): PptxChartTag | null {
@@ -97,13 +155,24 @@ export async function getPNGSize(png: Blob): Promise<{ width: number; height: nu
 
 export class PptxTemplate {
   private _slides: ParsedSlide[] = [];
+  private _slots: PptxSlot[] = [];
+  private _placeholders: PptxPlaceholder[] = [];
+  private _objectUrls: string[] = [];
+  private _xmlCache = new Map<string, Document | null>();
 
-  private constructor(private _zip: JSZip) {}
+  slideSize = DEFAULT_SLIDE_SIZE;
+
+  private constructor(
+    private _zip: JSZip,
+    private _original: ArrayBuffer
+  ) {}
 
   static async load(data: Blob | ArrayBuffer): Promise<PptxTemplate> {
+    const original = data instanceof ArrayBuffer ? data : await data.arrayBuffer();
+
     let zip: JSZip;
     try {
-      zip = await JSZip.loadAsync(data);
+      zip = await JSZip.loadAsync(original);
     } catch (err) {
       throw new Error("Template is not a valid .pptx file");
     }
@@ -112,13 +181,26 @@ export class PptxTemplate {
       throw new Error("Template is not a valid .pptx file (no presentation found)");
     }
 
-    const template = new PptxTemplate(zip);
+    const template = new PptxTemplate(zip, original);
     await template.parseSlides();
     return template;
   }
 
+  get slideCount(): number {
+    return this._slides.length;
+  }
+
   get placeholders(): PptxPlaceholder[] {
-    return this._slides.flatMap(slide => slide.shapes.map(shape => shape.placeholder));
+    return this._placeholders;
+  }
+
+  get slots(): PptxSlot[] {
+    return this._slots;
+  }
+
+  dispose(): void {
+    this._objectUrls.forEach(url => URL.revokeObjectURL(url));
+    this._objectUrls = [];
   }
 
   async fill(images: Map<string, PptxChartImage>): Promise<Blob> {
@@ -128,9 +210,10 @@ export class PptxTemplate {
     for (const slide of this._slides) {
       let changed = false;
 
-      for (const shape of slide.shapes) {
-        const image = images.get(shape.placeholder.tag);
-        if (!image) {
+      for (const placeholder of this._placeholders.filter(p => p.slideNumber === slide.number)) {
+        const image = images.get(placeholder.tag);
+        const element = slide.slotElements.get(placeholder.slotId);
+        if (!image || !element) {
           continue;
         }
 
@@ -141,8 +224,10 @@ export class PptxTemplate {
         } while (this._zip.file(mediaPath));
         this._zip.file(mediaPath, image.png);
 
-        const relId = this.addImageRelationship(slide.rels, `../media/pixlise-chart-${mediaCounter}.png`);
-        this.replaceShapeWithPicture(slide.doc, shape.element, shape.placeholder, image, relId);
+        const relId = addRelationship(slide.rels, REL_TYPE_IMAGE, `../media/pixlise-chart-${mediaCounter}.png`);
+        const fitted = fitWithin(placeholder, image.width, image.height);
+        const pic = createPicture(slide.doc, getShapeId(element), placeholder.tag, relId, fitted);
+        element.parentNode?.replaceChild(pic, element);
         changed = true;
         usedPng = true;
       }
@@ -157,27 +242,80 @@ export class PptxTemplate {
       await this.ensurePNGContentType();
     }
 
-    return this._zip.generateAsync({
-      type: "blob",
-      mimeType: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-      compression: "DEFLATE",
-    });
+    return this.generate();
+  }
+
+  async buildEditedTemplate(assignments: Map<string, string | null>): Promise<Blob> {
+    const copy = await PptxTemplate.load(this._original);
+
+    for (const slide of copy._slides) {
+      let changed = false;
+
+      for (const [slotId, element] of slide.slotElements) {
+        if (!assignments.has(slotId)) {
+          continue;
+        }
+        const slot = copy._slots.find(s => s.id === slotId);
+        const assigned = assignments.get(slotId) ?? null;
+        if (!slot || slot.assignedTag === assigned) {
+          continue;
+        }
+
+        if (slot.kind === "tag") {
+          setTagShape(element, assigned ?? slot.originalTag ?? "", assigned === null);
+          changed = true;
+        } else if (assigned) {
+          const bounds = getShapeBounds(element);
+          if (bounds) {
+            element.parentNode?.replaceChild(createTagTextBox(slide.doc, getShapeId(element), assigned, bounds), element);
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        copy._zip.file(slide.path, serializeXML(slide.doc));
+      }
+    }
+
+    return copy.generate();
+  }
+
+  async getPreviewSlides(): Promise<PptxPreviewSlide[]> {
+    const slides: PptxPreviewSlide[] = [];
+    for (const slide of this._slides) {
+      slides.push(await this.buildPreviewSlide(slide));
+    }
+    return slides;
+  }
+
+  private generate(): Promise<Blob> {
+    return this._zip.generateAsync({ type: "blob", mimeType: PPTX_MIME_TYPE, compression: "DEFLATE" });
   }
 
   private async parseSlides(): Promise<void> {
-    const slidePaths = Object.keys(this._zip.files)
-      .filter(path => SLIDE_PATH_REGEX.test(path))
-      .sort((a, b) => slideNumber(a) - slideNumber(b));
+    const presentation = await this.readXML("ppt/presentation.xml");
+    const sldSz = presentation?.getElementsByTagNameNS(NS_P, "sldSz")[0];
+    if (sldSz) {
+      const width = parseInt(sldSz.getAttribute("cx") || "", 10);
+      const height = parseInt(sldSz.getAttribute("cy") || "", 10);
+      if (width > 0 && height > 0) {
+        this.slideSize = { width, height };
+      }
+    }
 
-    for (const path of slidePaths) {
+    const slidePaths = await this.getSlidePathsInOrder(presentation);
+
+    for (let i = 0; i < slidePaths.length; i++) {
+      const path = slidePaths[i];
       const doc = await this.readXML(path);
       if (!doc) {
         continue;
       }
 
-      const relsPath = path.replace(/^ppt\/slides\//, "ppt/slides/_rels/") + ".rels";
+      const relsPath = relsPathFor(path);
       const rels = (await this.readXML(relsPath)) || createEmptyRels();
-      const slide: ParsedSlide = { path, number: slideNumber(path), doc, relsPath, rels, shapes: [] };
+      const slide: ParsedSlide = { path, number: i + 1, doc, relsPath, rels, slotElements: new Map() };
 
       for (const element of Array.from(doc.getElementsByTagNameNS(NS_P, "sp"))) {
         const tag = parseChartTag(getShapeText(element));
@@ -190,112 +328,422 @@ export class PptxTemplate {
           continue;
         }
 
-        slide.shapes.push({ element, placeholder: { ...tag, slideNumber: slide.number, ...bounds } });
+        const id = makeSlotId(path, element);
+        const noReplace = getShapeDescription(element) === NO_REPLACE_MARKER;
+        slide.slotElements.set(id, element);
+        this._slots.push({ id, slideNumber: slide.number, kind: "tag", originalTag: tag.tag, assignedTag: noReplace ? null : tag.tag });
+        if (!noReplace) {
+          this._placeholders.push({ ...tag, slotId: id, slideNumber: slide.number, ...bounds });
+        }
+      }
+
+      for (const element of Array.from(doc.getElementsByTagNameNS(NS_P, "pic"))) {
+        if (!getShapeBounds(element)) {
+          continue;
+        }
+        const id = makeSlotId(path, element);
+        slide.slotElements.set(id, element);
+        this._slots.push({ id, slideNumber: slide.number, kind: "picture", originalTag: null, assignedTag: null });
       }
 
       this._slides.push(slide);
     }
   }
 
-  private async getInheritedBounds(shape: Element, slidePath: string, slideRels: Document): Promise<Bounds | null> {
-    const ph = findPath(shape, [
-      [NS_P, "nvSpPr"],
-      [NS_P, "nvPr"],
-      [NS_P, "ph"],
-    ]);
-    if (!ph) {
-      return null;
+  private async getSlidePathsInOrder(presentation: Document | null): Promise<string[]> {
+    const rels = await this.readXML("ppt/_rels/presentation.xml.rels");
+    const ordered: string[] = [];
+
+    if (presentation && rels) {
+      for (const sldId of Array.from(presentation.getElementsByTagNameNS(NS_P, "sldId"))) {
+        const relId = sldId.getAttributeNS(NS_R, "id");
+        const rel = Array.from(rels.getElementsByTagNameNS(NS_PKG_RELS, "Relationship")).find(
+          r => r.getAttribute("Id") === relId && r.getAttribute("Type") === REL_TYPE_SLIDE
+        );
+        const target = rel?.getAttribute("Target");
+        const path = target ? resolveTarget(target, "ppt/presentation.xml") : "";
+        if (path && this._zip.file(path)) {
+          ordered.push(path);
+        }
+      }
     }
 
-    const idx = ph.getAttribute("idx");
-    const type = ph.getAttribute("type") || "body";
+    if (ordered.length > 0) {
+      return ordered;
+    }
 
+    return Object.keys(this._zip.files)
+      .filter(path => SLIDE_PATH_REGEX.test(path))
+      .sort((a, b) => parseInt(SLIDE_PATH_REGEX.exec(a)![1], 10) - parseInt(SLIDE_PATH_REGEX.exec(b)![1], 10));
+  }
+
+  private async getInheritedBounds(shape: Element, slidePath: string, slideRels: Document): Promise<Bounds | null> {
+    for (const inherited of await this.getInheritedPlaceholders(shape, slidePath, slideRels)) {
+      const bounds = getShapeBounds(inherited);
+      if (bounds) {
+        return bounds;
+      }
+    }
+    return null;
+  }
+
+  private async getInheritedPlaceholders(shape: Element, slidePath: string, slideRels: Document): Promise<Element[]> {
+    const ph = getPlaceholderInfo(shape);
+    if (!ph) {
+      return [];
+    }
+
+    const result: Element[] = [];
+    const { layoutPath, layout, master } = await this.getLayoutAndMaster(slidePath, slideRels);
+
+    const layoutShape = layout ? findPlaceholder(layout, ph.idx, ph.type) : null;
+    if (layoutShape) {
+      result.push(layoutShape);
+    }
+
+    if (layoutPath && master) {
+      const masterShape = findPlaceholder(master, null, ph.type);
+      if (masterShape) {
+        result.push(masterShape);
+      }
+    }
+    return result;
+  }
+
+  private async getLayoutAndMaster(
+    slidePath: string,
+    slideRels: Document
+  ): Promise<{ layoutPath: string | null; layout: Document | null; masterPath: string | null; master: Document | null }> {
     const layoutPath = getRelTarget(slideRels, REL_TYPE_LAYOUT, slidePath);
     const layout = layoutPath ? await this.readXML(layoutPath) : null;
-    if (!layoutPath || !layout) {
-      return null;
-    }
-
-    const layoutShape = findPlaceholder(layout, idx, type);
-    const layoutBounds = layoutShape ? getShapeBounds(layoutShape) : null;
-    if (layoutBounds) {
-      return layoutBounds;
-    }
-
-    const layoutRels = await this.readXML(relsPathFor(layoutPath));
-    const masterPath = layoutRels ? getRelTarget(layoutRels, REL_TYPE_MASTER, layoutPath) : null;
+    const layoutRels = layoutPath ? await this.readXML(relsPathFor(layoutPath)) : null;
+    const masterPath = layoutRels && layoutPath ? getRelTarget(layoutRels, REL_TYPE_MASTER, layoutPath) : null;
     const master = masterPath ? await this.readXML(masterPath) : null;
-    if (!master) {
+    return { layoutPath, layout, masterPath, master };
+  }
+
+  private async getTheme(masterPath: string | null, master: Document | null): Promise<SlideTheme> {
+    const theme: SlideTheme = { colors: new Map(), clrMap: new Map(), majorFont: "", minorFont: "" };
+    if (!masterPath || !master) {
+      return theme;
+    }
+
+    const clrMap = master.getElementsByTagNameNS(NS_P, "clrMap")[0];
+    Array.from(clrMap?.attributes || []).forEach(attr => theme.clrMap.set(attr.name, attr.value));
+
+    const masterRels = await this.readXML(relsPathFor(masterPath));
+    const themePath = masterRels ? getRelTarget(masterRels, REL_TYPE_THEME, masterPath) : null;
+    const themeDoc = themePath ? await this.readXML(themePath) : null;
+    if (!themeDoc) {
+      return theme;
+    }
+
+    const scheme = themeDoc.getElementsByTagNameNS(NS_A, "clrScheme")[0];
+    for (const entry of Array.from(scheme?.children || [])) {
+      const colorElem = entry.firstElementChild;
+      const hex = colorElem?.getAttribute("lastClr") || colorElem?.getAttribute("val") || "";
+      if (/^[0-9a-f]{6}$/i.test(hex)) {
+        theme.colors.set(entry.localName, "#" + hex);
+      }
+    }
+
+    const fontOf = (name: string) => themeDoc.getElementsByTagNameNS(NS_A, name)[0]?.getElementsByTagNameNS(NS_A, "latin")[0]?.getAttribute("typeface") || "";
+    theme.majorFont = fontOf("majorFont");
+    theme.minorFont = fontOf("minorFont");
+    return theme;
+  }
+
+  private async buildPreviewSlide(slide: ParsedSlide): Promise<PptxPreviewSlide> {
+    const { layoutPath, layout, masterPath, master } = await this.getLayoutAndMaster(slide.path, slide.rels);
+    const theme = await this.getTheme(masterPath, master);
+    const preview: PptxPreviewSlide = { number: slide.number, background: "#ffffff", backgroundImageUrl: "", elements: [] };
+
+    const sources: { doc: Document; path: string }[] = [{ doc: slide.doc, path: slide.path }];
+    if (layout && layoutPath) {
+      sources.push({ doc: layout, path: layoutPath });
+    }
+    if (master && masterPath) {
+      sources.push({ doc: master, path: masterPath });
+    }
+    for (const source of sources) {
+      const bg = source.doc.getElementsByTagNameNS(NS_P, "bg")[0];
+      if (!bg) {
+        continue;
+      }
+      const fill = await this.resolveFill(bg.firstElementChild, theme, source.path, true);
+      if (fill) {
+        preview.background = fill.color || preview.background;
+        preview.backgroundImageUrl = fill.imageUrl;
+        break;
+      }
+    }
+
+    const showMasterShapes = slide.doc.documentElement.getAttribute("showMasterSp") !== "0" && layout?.documentElement.getAttribute("showMasterSp") !== "0";
+    if (master && masterPath && showMasterShapes) {
+      await this.addPreviewElements(master, masterPath, theme, preview, null, true);
+    }
+    if (layout && layoutPath && slide.doc.documentElement.getAttribute("showMasterSp") !== "0") {
+      await this.addPreviewElements(layout, layoutPath, theme, preview, null, true);
+    }
+    await this.addPreviewElements(slide.doc, slide.path, theme, preview, slide, false);
+    return preview;
+  }
+
+  private async addPreviewElements(
+    doc: Document,
+    partPath: string,
+    theme: SlideTheme,
+    preview: PptxPreviewSlide,
+    slide: ParsedSlide | null,
+    skipPlaceholders: boolean
+  ): Promise<void> {
+    const spTree = doc.getElementsByTagNameNS(NS_P, "spTree")[0];
+    if (spTree) {
+      await this.addPreviewChildren(spTree, bounds => bounds, partPath, theme, preview, slide, skipPlaceholders);
+    }
+  }
+
+  private async addPreviewChildren(
+    container: Element,
+    transform: Transform,
+    partPath: string,
+    theme: SlideTheme,
+    preview: PptxPreviewSlide,
+    slide: ParsedSlide | null,
+    skipPlaceholders: boolean
+  ): Promise<void> {
+    for (const child of Array.from(container.children)) {
+      if (child.namespaceURI !== NS_P) {
+        continue;
+      }
+      const nvProps = child.firstElementChild?.firstElementChild;
+      if (nvProps?.getAttribute("hidden") === "1") {
+        continue;
+      }
+
+      if (child.localName === "grpSp") {
+        await this.addPreviewChildren(child, composeGroupTransform(child, transform), partPath, theme, preview, slide, skipPlaceholders);
+      } else if (child.localName === "sp") {
+        if (skipPlaceholders && getPlaceholderInfo(child)) {
+          continue;
+        }
+        const element = await this.buildShapePreview(child, transform, partPath, theme, slide);
+        if (element) {
+          preview.elements.push(element);
+        }
+      } else if (child.localName === "pic") {
+        const element = await this.buildPicturePreview(child, transform, partPath, slide);
+        if (element) {
+          preview.elements.push(element);
+        }
+      } else if (child.localName === "graphicFrame") {
+        const bounds = getFrameBounds(child);
+        if (bounds) {
+          preview.elements.push({ ...emptyElement(), ...transform(bounds), fill: "rgba(128, 128, 128, 0.25)", label: "Table / chart" });
+        }
+      }
+    }
+  }
+
+  private async buildShapePreview(shape: Element, transform: Transform, partPath: string, theme: SlideTheme, slide: ParsedSlide | null): Promise<PptxPreviewElement | null> {
+    const inherited = slide ? await this.getInheritedPlaceholders(shape, slide.path, slide.rels) : [];
+    const bounds = getShapeBounds(shape) || inherited.map(getShapeBounds).find(b => !!b) || null;
+    if (!bounds) {
       return null;
     }
 
-    const masterShape = findPlaceholder(master, null, type);
-    return masterShape ? getShapeBounds(masterShape) : null;
-  }
+    const slotId = slide ? findSlotId(slide, shape) : "";
+    const element: PptxPreviewElement = { ...emptyElement(), ...transform(bounds), slotId };
 
-  private addImageRelationship(rels: Document, target: string): string {
-    const root = rels.documentElement;
-    const usedIds = new Set(Array.from(root.getElementsByTagNameNS(NS_PKG_RELS, "Relationship")).map(rel => rel.getAttribute("Id")));
-
-    let id = "";
-    for (let i = 1; !id || usedIds.has(id); i++) {
-      id = `rIdPixlise${i}`;
+    const spPr = childNS(shape, NS_P, "spPr");
+    const style = childNS(shape, NS_P, "style");
+    const fill = (await this.resolveFill(spPr, theme, partPath, false)) || resolveStyleRef(style, "fillRef", theme);
+    if (fill) {
+      element.fill = fill.color;
+      element.imageUrl = fill.imageUrl;
     }
 
-    const rel = rels.createElementNS(NS_PKG_RELS, "Relationship");
-    rel.setAttribute("Id", id);
-    rel.setAttribute("Type", REL_TYPE_IMAGE);
-    rel.setAttribute("Target", target);
-    root.appendChild(rel);
-    return id;
+    const ln = childNS(spPr, NS_A, "ln");
+    if (ln && !childNS(ln, NS_A, "noFill")) {
+      const lineColor = resolveColor(childNS(ln, NS_A, "solidFill"), theme);
+      if (lineColor) {
+        const widthPx = Math.max(1, Math.round(parseInt(ln.getAttribute("w") || "12700", 10) / EMU_PER_PIXEL));
+        element.border = `${widthPx}px solid ${lineColor}`;
+      }
+    }
+
+    if (!slotId) {
+      this.addPreviewText(shape, inherited, element, theme, slide);
+    }
+
+    const isEmpty = !element.fill && !element.imageUrl && !element.border && element.paragraphs.length === 0 && !slotId;
+    return isEmpty ? null : element;
   }
 
-  private replaceShapeWithPicture(doc: Document, shape: Element, placeholder: PptxPlaceholder, image: PptxChartImage, relId: string): void {
-    const fitted = fitWithin(placeholder, image.width, image.height);
-    const cNvPr = findPath(shape, [
-      [NS_P, "nvSpPr"],
-      [NS_P, "cNvPr"],
-    ]);
+  private addPreviewText(shape: Element, inherited: Element[], element: PptxPreviewElement, theme: SlideTheme, slide: ParsedSlide | null): void {
+    const txBody = childNS(shape, NS_P, "txBody");
+    if (!txBody) {
+      return;
+    }
 
-    const p = (name: string) => doc.createElementNS(NS_P, `p:${name}`);
-    const a = (name: string) => doc.createElementNS(NS_A, `a:${name}`);
+    const bodyPrs = [childNS(txBody, NS_A, "bodyPr"), ...inherited.map(el => childNS(childNS(el, NS_P, "txBody"), NS_A, "bodyPr"))];
+    const anchor = bodyPrs.map(b => b?.getAttribute("anchor")).find(a => !!a) || "t";
+    element.verticalAlign = anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top";
 
-    const pic = p("pic");
+    const inset = (name: string, fallback: number) => {
+      const value = bodyPrs.map(b => b?.getAttribute(name)).find(v => v !== null && v !== undefined);
+      return value ? parseInt(value, 10) : fallback;
+    };
+    element.padding = { left: inset("lIns", 91440), right: inset("rIns", 91440), top: inset("tIns", 45720), bottom: inset("bIns", 45720) };
 
-    const nvPicPr = p("nvPicPr");
-    const picCNvPr = p("cNvPr");
-    picCNvPr.setAttribute("id", cNvPr?.getAttribute("id") || "0");
-    picCNvPr.setAttribute("name", placeholder.tag);
-    picCNvPr.setAttribute("descr", placeholder.tag);
-    const cNvPicPr = p("cNvPicPr");
-    const picLocks = a("picLocks");
-    picLocks.setAttribute("noChangeAspect", "1");
-    cNvPicPr.appendChild(picLocks);
-    nvPicPr.append(picCNvPr, cNvPicPr, p("nvPr"));
+    const ph = getPlaceholderInfo(shape);
+    const isTitle = ph?.type === "title" || ph?.type === "ctrTitle";
+    const defaults = this.getTextDefaults(shape, inherited, theme, slide, ph?.type || null);
+    const fontColor = resolveColor(childNS(childNS(shape, NS_P, "style"), NS_A, "fontRef"), theme);
 
-    const blipFill = p("blipFill");
-    const blip = a("blip");
-    blip.setAttributeNS(NS_R, "r:embed", relId);
-    const stretch = a("stretch");
-    stretch.appendChild(a("fillRect"));
-    blipFill.append(blip, stretch);
+    for (const p of Array.from(txBody.getElementsByTagNameNS(NS_A, "p"))) {
+      let text = "";
+      let runProps: Element | null = null;
+      for (const run of Array.from(p.children)) {
+        if (run.localName === "r" || run.localName === "fld") {
+          text += childNS(run, NS_A, "t")?.textContent || "";
+          runProps = runProps || childNS(run, NS_A, "rPr");
+        } else if (run.localName === "br") {
+          text += "\n";
+        }
+      }
+      if (!text) {
+        continue;
+      }
 
-    const spPr = p("spPr");
-    const xfrm = a("xfrm");
-    const off = a("off");
-    off.setAttribute("x", String(fitted.x));
-    off.setAttribute("y", String(fitted.y));
-    const ext = a("ext");
-    ext.setAttribute("cx", String(fitted.width));
-    ext.setAttribute("cy", String(fitted.height));
-    xfrm.append(off, ext);
-    const prstGeom = a("prstGeom");
-    prstGeom.setAttribute("prst", "rect");
-    prstGeom.appendChild(a("avLst"));
-    spPr.append(xfrm, prstGeom);
+      const props = runProps || childNS(p, NS_A, "endParaRPr");
+      const sz = props?.getAttribute("sz");
+      const algn = childNS(p, NS_A, "pPr")?.getAttribute("algn") || defaults.align;
+      element.paragraphs.push({
+        text,
+        sizePt: sz ? parseInt(sz, 10) / 100 : defaults.sizePt,
+        color: resolveColor(childNS(props, NS_A, "solidFill"), theme) || fontColor || defaults.color,
+        bold: (props?.getAttribute("b") || defaults.bold) === "1",
+        italic: props?.getAttribute("i") === "1",
+        align: algn === "ctr" ? "center" : algn === "r" ? "right" : algn === "just" ? "justify" : "left",
+        fontFamily: (isTitle ? theme.majorFont : theme.minorFont) || "sans-serif",
+      });
+    }
+  }
 
-    pic.append(nvPicPr, blipFill, spPr);
-    shape.parentNode?.replaceChild(pic, shape);
+  private getTextDefaults(
+    shape: Element,
+    inherited: Element[],
+    theme: SlideTheme,
+    slide: ParsedSlide | null,
+    phType: string | null
+  ): { sizePt: number; color: string; bold: string; align: string } {
+    const defaults = { sizePt: 18, color: theme.colors.get(theme.clrMap.get("tx1") || "dk1") || "#000000", bold: "0", align: "l" };
+
+    const lvl1Sources: (Element | null)[] = [shape, ...inherited].map(el =>
+      childNS(childNS(childNS(el, NS_P, "txBody"), NS_A, "lstStyle"), NS_A, "lvl1pPr")
+    );
+
+    const master = slide ? this._xmlCache.get(this.getCachedMasterPath(slide) || "") : null;
+    const txStyles = master?.getElementsByTagNameNS(NS_P, "txStyles")[0];
+    if (txStyles) {
+      const styleName = phType === "title" || phType === "ctrTitle" ? "titleStyle" : phType ? "bodyStyle" : "otherStyle";
+      lvl1Sources.push(childNS(childNS(txStyles, NS_P, styleName), NS_A, "lvl1pPr"));
+    }
+
+    for (const lvl1 of lvl1Sources.reverse()) {
+      const defRPr = childNS(lvl1, NS_A, "defRPr");
+      const sz = defRPr?.getAttribute("sz");
+      if (sz) {
+        defaults.sizePt = parseInt(sz, 10) / 100;
+      }
+      const color = resolveColor(childNS(defRPr, NS_A, "solidFill"), theme);
+      if (color) {
+        defaults.color = color;
+      }
+      defaults.bold = defRPr?.getAttribute("b") || defaults.bold;
+      defaults.align = lvl1?.getAttribute("algn") || defaults.align;
+    }
+    return defaults;
+  }
+
+  private getCachedMasterPath(slide: ParsedSlide): string | null {
+    const layoutPath = getRelTarget(slide.rels, REL_TYPE_LAYOUT, slide.path);
+    const layoutRels = layoutPath ? this._xmlCache.get(relsPathFor(layoutPath)) : null;
+    return layoutRels && layoutPath ? getRelTarget(layoutRels, REL_TYPE_MASTER, layoutPath) : null;
+  }
+
+  private async buildPicturePreview(pic: Element, transform: Transform, partPath: string, slide: ParsedSlide | null): Promise<PptxPreviewElement | null> {
+    const bounds = getShapeBounds(pic);
+    if (!bounds) {
+      return null;
+    }
+
+    const blip = childNS(childNS(pic, NS_P, "blipFill"), NS_A, "blip");
+    const image = await this.getImageUrl(blip?.getAttributeNS(NS_R, "embed") || "", partPath);
+    return {
+      ...emptyElement(),
+      ...transform(bounds),
+      imageUrl: image.url,
+      imageMissing: !image.url,
+      label: image.url ? "" : "Image",
+      slotId: slide ? findSlotId(slide, pic) : "",
+    };
+  }
+
+  private async resolveFill(container: Element | null, theme: SlideTheme, partPath: string, isBackground: boolean): Promise<{ color: string; imageUrl: string } | null> {
+    if (!container) {
+      return null;
+    }
+
+    for (const child of Array.from(container.children)) {
+      if (child.namespaceURI !== NS_A && !(isBackground && child.localName === "bgRef")) {
+        continue;
+      }
+      switch (child.localName) {
+        case "noFill":
+          return { color: "transparent", imageUrl: "" };
+        case "solidFill":
+          return { color: resolveColor(child, theme) || "", imageUrl: "" };
+        case "gradFill": {
+          const stop = child.getElementsByTagNameNS(NS_A, "gs")[0];
+          return { color: resolveColor(stop, theme) || "", imageUrl: "" };
+        }
+        case "blipFill": {
+          const blip = childNS(child, NS_A, "blip");
+          const image = await this.getImageUrl(blip?.getAttributeNS(NS_R, "embed") || "", partPath);
+          return { color: "", imageUrl: image.url };
+        }
+        case "bgRef":
+          return { color: resolveColor(child, theme) || "", imageUrl: "" };
+      }
+    }
+    return null;
+  }
+
+  private async getImageUrl(relId: string, partPath: string): Promise<{ url: string }> {
+    if (!relId) {
+      return { url: "" };
+    }
+    const rels = await this.readXML(relsPathFor(partPath));
+    const rel = Array.from(rels?.getElementsByTagNameNS(NS_PKG_RELS, "Relationship") || []).find(r => r.getAttribute("Id") === relId);
+    const target = rel?.getAttribute("Target");
+    if (!target || rel?.getAttribute("TargetMode") === "External") {
+      return { url: "" };
+    }
+
+    const path = resolveTarget(target, partPath);
+    const file = this._zip.file(path);
+    const ext = path.split(".").pop()?.toLowerCase() || "";
+    const mime = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", svg: "image/svg+xml", bmp: "image/bmp", webp: "image/webp" }[ext];
+    if (!file || !mime) {
+      return { url: "" };
+    }
+
+    const blob = new Blob([await file.async("arraybuffer")], { type: mime });
+    const url = URL.createObjectURL(blob);
+    this._objectUrls.push(url);
+    return { url };
   }
 
   private async ensurePNGContentType(): Promise<void> {
@@ -318,20 +766,60 @@ export class PptxTemplate {
   }
 
   private async readXML(path: string): Promise<Document | null> {
+    if (this._xmlCache.has(path)) {
+      return this._xmlCache.get(path) || null;
+    }
+
     const file = this._zip.file(path);
-    if (!file) {
-      return null;
+    let doc: Document | null = null;
+    if (file) {
+      doc = new DOMParser().parseFromString(await file.async("string"), "application/xml");
+      if (doc.getElementsByTagName("parsererror").length > 0) {
+        throw new Error(`Failed to read ${path} from template`);
+      }
     }
-    const doc = new DOMParser().parseFromString(await file.async("string"), "application/xml");
-    if (doc.getElementsByTagName("parsererror").length > 0) {
-      throw new Error(`Failed to read ${path} from template`);
-    }
+    this._xmlCache.set(path, doc);
     return doc;
   }
 }
 
-function slideNumber(path: string): number {
-  return parseInt(SLIDE_PATH_REGEX.exec(path)?.[1] || "0", 10);
+function emptyElement(): PptxPreviewElement {
+  return {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    fill: "",
+    border: "",
+    imageUrl: "",
+    imageMissing: false,
+    label: "",
+    paragraphs: [],
+    verticalAlign: "top",
+    padding: { top: 0, right: 0, bottom: 0, left: 0 },
+    slotId: "",
+  };
+}
+
+function makeSlotId(slidePath: string, element: Element): string {
+  return `${slidePath}#${element.localName}-${getShapeId(element)}`;
+}
+
+function findSlotId(slide: ParsedSlide, element: Element): string {
+  for (const [id, el] of slide.slotElements) {
+    if (el === element) {
+      return id;
+    }
+  }
+  return "";
+}
+
+function getShapeId(element: Element): string {
+  return element.firstElementChild?.firstElementChild?.getAttribute("id") || "0";
+}
+
+function getShapeDescription(element: Element): string {
+  return element.firstElementChild?.firstElementChild?.getAttribute("descr") || "";
 }
 
 function relsPathFor(path: string): string {
@@ -348,7 +836,7 @@ function serializeXML(doc: Document): string {
   return xml.startsWith("<?xml") ? xml : XML_DECLARATION + xml;
 }
 
-function childNS(element: Element | null, ns: string, localName: string): Element | null {
+function childNS(element: Element | null | undefined, ns: string, localName: string): Element | null {
   if (!element) {
     return null;
   }
@@ -360,12 +848,9 @@ function childNS(element: Element | null, ns: string, localName: string): Elemen
   return null;
 }
 
-function findPath(element: Element, path: [string, string][]): Element | null {
-  let current: Element | null = element;
-  for (const [ns, name] of path) {
-    current = childNS(current, ns, name);
-  }
-  return current;
+function getPlaceholderInfo(shape: Element): { idx: string | null; type: string } | null {
+  const ph = childNS(childNS(childNS(shape, NS_P, "nvSpPr"), NS_P, "nvPr"), NS_P, "ph");
+  return ph ? { idx: ph.getAttribute("idx"), type: ph.getAttribute("type") || "body" } : null;
 }
 
 function getShapeText(shape: Element): string {
@@ -378,11 +863,7 @@ function getShapeText(shape: Element): string {
     .join("");
 }
 
-function getShapeBounds(shape: Element): Bounds | null {
-  const xfrm = findPath(shape, [
-    [NS_P, "spPr"],
-    [NS_A, "xfrm"],
-  ]);
+function readXfrmBounds(xfrm: Element | null): Bounds | null {
   const off = childNS(xfrm, NS_A, "off");
   const ext = childNS(xfrm, NS_A, "ext");
   if (!off || !ext) {
@@ -398,22 +879,273 @@ function getShapeBounds(shape: Element): Bounds | null {
   return Object.values(bounds).every(isFinite) ? bounds : null;
 }
 
+function getShapeBounds(shape: Element): Bounds | null {
+  return readXfrmBounds(childNS(childNS(shape, NS_P, "spPr"), NS_A, "xfrm"));
+}
+
+function getFrameBounds(frame: Element): Bounds | null {
+  return readXfrmBounds(childNS(frame, NS_P, "xfrm"));
+}
+
+function composeGroupTransform(group: Element, parent: Transform): Transform {
+  const xfrm = childNS(childNS(group, NS_P, "grpSpPr"), NS_A, "xfrm");
+  const outer = readXfrmBounds(xfrm);
+  const chOff = childNS(xfrm, NS_A, "chOff");
+  const chExt = childNS(xfrm, NS_A, "chExt");
+  if (!outer || !chOff || !chExt) {
+    return parent;
+  }
+
+  const childX = parseInt(chOff.getAttribute("x") || "0", 10);
+  const childY = parseInt(chOff.getAttribute("y") || "0", 10);
+  const scaleX = outer.width / (parseInt(chExt.getAttribute("cx") || "0", 10) || outer.width || 1);
+  const scaleY = outer.height / (parseInt(chExt.getAttribute("cy") || "0", 10) || outer.height || 1);
+
+  return bounds =>
+    parent({
+      x: outer.x + (bounds.x - childX) * scaleX,
+      y: outer.y + (bounds.y - childY) * scaleY,
+      width: bounds.width * scaleX,
+      height: bounds.height * scaleY,
+    });
+}
+
 function findPlaceholder(doc: Document, idx: string | null, type: string): Element | null {
   const shapes = Array.from(doc.getElementsByTagNameNS(NS_P, "sp"));
-  const getPh = (shape: Element) =>
-    findPath(shape, [
-      [NS_P, "nvSpPr"],
-      [NS_P, "nvPr"],
-      [NS_P, "ph"],
-    ]);
 
   if (idx !== null) {
-    const byIdx = shapes.find(shape => getPh(shape)?.getAttribute("idx") === idx);
+    const byIdx = shapes.find(shape => getPlaceholderInfo(shape)?.idx === idx);
     if (byIdx) {
       return byIdx;
     }
   }
-  return shapes.find(shape => (getPh(shape)?.getAttribute("type") || "body") === type && getPh(shape) !== null) || null;
+  return shapes.find(shape => getPlaceholderInfo(shape)?.type === type) || null;
+}
+
+function resolveColor(container: Element | null | undefined, theme: SlideTheme): string | null {
+  if (!container) {
+    return null;
+  }
+
+  const colorElem = Array.from(container.children).find(
+    child => child.namespaceURI === NS_A && ["srgbClr", "schemeClr", "sysClr", "prstClr", "scrgbClr", "hslClr"].includes(child.localName)
+  );
+  if (!colorElem) {
+    return null;
+  }
+
+  let hex = "";
+  const val = colorElem.getAttribute("val") || "";
+  switch (colorElem.localName) {
+    case "srgbClr":
+      hex = "#" + val;
+      break;
+    case "sysClr":
+      hex = "#" + (colorElem.getAttribute("lastClr") || "000000");
+      break;
+    case "schemeClr": {
+      const mapped = theme.clrMap.get(val) || val;
+      hex = theme.colors.get(mapped) || "";
+      break;
+    }
+    case "prstClr":
+      return val;
+    default:
+      return null;
+  }
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) {
+    return null;
+  }
+
+  return applyColorModifiers(hex, colorElem);
+}
+
+function applyColorModifiers(hex: string, colorElem: Element): string {
+  let r = parseInt(hex.substring(1, 3), 16) / 255;
+  let g = parseInt(hex.substring(3, 5), 16) / 255;
+  let b = parseInt(hex.substring(5, 7), 16) / 255;
+  let alpha = 1;
+
+  const mod = (name: string) => {
+    const el = childNS(colorElem, NS_A, name);
+    return el ? parseInt(el.getAttribute("val") || "100000", 10) / 100000 : null;
+  };
+
+  const lumMod = mod("lumMod");
+  const lumOff = mod("lumOff");
+  if (lumMod !== null || lumOff !== null) {
+    let [h, s, l] = rgbToHsl(r, g, b);
+    l = Math.min(1, Math.max(0, l * (lumMod ?? 1) + (lumOff ?? 0)));
+    [r, g, b] = hslToRgb(h, s, l);
+  }
+
+  const shade = mod("shade");
+  if (shade !== null) {
+    [r, g, b] = [r * shade, g * shade, b * shade];
+  }
+  const tint = mod("tint");
+  if (tint !== null) {
+    [r, g, b] = [r + (1 - r) * (1 - tint), g + (1 - g) * (1 - tint), b + (1 - b) * (1 - tint)];
+  }
+  alpha = mod("alpha") ?? alpha;
+
+  const to255 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
+  return `rgba(${to255(r)}, ${to255(g)}, ${to255(b)}, ${alpha})`;
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) {
+    return [0, 0, l];
+  }
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  h /= 6;
+  return [h, s, l];
+}
+
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  if (s === 0) {
+    return [l, l, l];
+  }
+  const hue = (p: number, q: number, t: number) => {
+    t = (t + 1) % 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
+  const p = 2 * l - q;
+  return [hue(p, q, h + 1 / 3), hue(p, q, h), hue(p, q, h - 1 / 3)];
+}
+
+function resolveStyleRef(style: Element | null, refName: string, theme: SlideTheme): { color: string; imageUrl: string } | null {
+  const ref = childNS(style, NS_A, refName);
+  if (!ref || ref.getAttribute("idx") === "0") {
+    return null;
+  }
+  const color = resolveColor(ref, theme);
+  return color ? { color, imageUrl: "" } : null;
+}
+
+function addRelationship(rels: Document, type: string, target: string): string {
+  const root = rels.documentElement;
+  const usedIds = new Set(Array.from(root.getElementsByTagNameNS(NS_PKG_RELS, "Relationship")).map(rel => rel.getAttribute("Id")));
+
+  let id = "";
+  for (let i = 1; !id || usedIds.has(id); i++) {
+    id = `rIdPixlise${i}`;
+  }
+
+  const rel = rels.createElementNS(NS_PKG_RELS, "Relationship");
+  rel.setAttribute("Id", id);
+  rel.setAttribute("Type", type);
+  rel.setAttribute("Target", target);
+  root.appendChild(rel);
+  return id;
+}
+
+function createXfrm(doc: Document, bounds: Bounds): Element {
+  const xfrm = doc.createElementNS(NS_A, "a:xfrm");
+  const off = doc.createElementNS(NS_A, "a:off");
+  off.setAttribute("x", String(Math.round(bounds.x)));
+  off.setAttribute("y", String(Math.round(bounds.y)));
+  const ext = doc.createElementNS(NS_A, "a:ext");
+  ext.setAttribute("cx", String(Math.round(bounds.width)));
+  ext.setAttribute("cy", String(Math.round(bounds.height)));
+  xfrm.append(off, ext);
+  return xfrm;
+}
+
+function createRectGeometry(doc: Document): Element {
+  const prstGeom = doc.createElementNS(NS_A, "a:prstGeom");
+  prstGeom.setAttribute("prst", "rect");
+  prstGeom.appendChild(doc.createElementNS(NS_A, "a:avLst"));
+  return prstGeom;
+}
+
+function createPicture(doc: Document, shapeId: string, name: string, relId: string, bounds: Bounds): Element {
+  const p = (tag: string) => doc.createElementNS(NS_P, `p:${tag}`);
+  const a = (tag: string) => doc.createElementNS(NS_A, `a:${tag}`);
+
+  const pic = p("pic");
+
+  const nvPicPr = p("nvPicPr");
+  const cNvPr = p("cNvPr");
+  cNvPr.setAttribute("id", shapeId);
+  cNvPr.setAttribute("name", name);
+  cNvPr.setAttribute("descr", name);
+  const cNvPicPr = p("cNvPicPr");
+  const picLocks = a("picLocks");
+  picLocks.setAttribute("noChangeAspect", "1");
+  cNvPicPr.appendChild(picLocks);
+  nvPicPr.append(cNvPr, cNvPicPr, p("nvPr"));
+
+  const blipFill = p("blipFill");
+  const blip = a("blip");
+  blip.setAttributeNS(NS_R, "r:embed", relId);
+  const stretch = a("stretch");
+  stretch.appendChild(a("fillRect"));
+  blipFill.append(blip, stretch);
+
+  const spPr = p("spPr");
+  spPr.append(createXfrm(doc, bounds), createRectGeometry(doc));
+
+  pic.append(nvPicPr, blipFill, spPr);
+  return pic;
+}
+
+function createTagTextBox(doc: Document, shapeId: string, tag: string, bounds: Bounds): Element {
+  const p = (name: string) => doc.createElementNS(NS_P, `p:${name}`);
+  const a = (name: string) => doc.createElementNS(NS_A, `a:${name}`);
+
+  const sp = p("sp");
+
+  const nvSpPr = p("nvSpPr");
+  const cNvPr = p("cNvPr");
+  cNvPr.setAttribute("id", shapeId);
+  cNvPr.setAttribute("name", tag);
+  const cNvSpPr = p("cNvSpPr");
+  cNvSpPr.setAttribute("txBox", "1");
+  nvSpPr.append(cNvPr, cNvSpPr, p("nvPr"));
+
+  const spPr = p("spPr");
+  spPr.append(createXfrm(doc, bounds), createRectGeometry(doc));
+
+  const txBody = p("txBody");
+  const bodyPr = a("bodyPr");
+  bodyPr.setAttribute("wrap", "square");
+  const para = a("p");
+  const run = a("r");
+  const rPr = a("rPr");
+  rPr.setAttribute("lang", "en-US");
+  const t = a("t");
+  t.textContent = tag;
+  run.append(rPr, t);
+  para.appendChild(run);
+  txBody.append(bodyPr, a("lstStyle"), para);
+
+  sp.append(nvSpPr, spPr, txBody);
+  return sp;
+}
+
+function setTagShape(shape: Element, tag: string, noReplace: boolean): void {
+  const texts = Array.from(childNS(shape, NS_P, "txBody")?.getElementsByTagNameNS(NS_A, "t") || []);
+  texts.forEach((t, i) => (t.textContent = i === 0 ? tag : ""));
+
+  const cNvPr = shape.firstElementChild?.firstElementChild;
+  if (!cNvPr) {
+    return;
+  }
+  if (noReplace) {
+    cNvPr.setAttribute("descr", NO_REPLACE_MARKER);
+  } else if (cNvPr.getAttribute("descr") === NO_REPLACE_MARKER) {
+    cNvPr.removeAttribute("descr");
+  }
 }
 
 function fitWithin(bounds: Bounds, imageWidth: number, imageHeight: number): Bounds {
@@ -432,12 +1164,7 @@ function fitWithin(bounds: Bounds, imageWidth: number, imageHeight: number): Bou
   };
 }
 
-function getRelTarget(rels: Document, type: string, sourcePath: string): string | null {
-  const rel = Array.from(rels.getElementsByTagNameNS(NS_PKG_RELS, "Relationship")).find(r => r.getAttribute("Type") === type);
-  const target = rel?.getAttribute("Target");
-  if (!target) {
-    return null;
-  }
+function resolveTarget(target: string, sourcePath: string): string {
   if (target.startsWith("/")) {
     return target.substring(1);
   }
@@ -451,4 +1178,10 @@ function getRelTarget(rels: Document, type: string, sourcePath: string): string 
     }
   }
   return parts.join("/");
+}
+
+function getRelTarget(rels: Document, type: string, sourcePath: string): string | null {
+  const rel = Array.from(rels.getElementsByTagNameNS(NS_PKG_RELS, "Relationship")).find(r => r.getAttribute("Type") === type);
+  const target = rel?.getAttribute("Target");
+  return target ? resolveTarget(target, sourcePath) : null;
 }

@@ -32,6 +32,7 @@ import { ZStackItemComponent } from "./components/analysis-sidepanel/tabs/multi-
 import { SelectionComponent } from "./components/analysis-sidepanel/tabs/selection/selection.component";
 import { RoughnessComponent } from "src/app/modules/analysis/components/analysis-sidepanel/tabs/roughness/roughness.component";
 import { ExportTabComponent } from "src/app/modules/analysis/components/analysis-sidepanel/tabs/export/export.component";
+import { PptxTemplateDialogComponent } from "src/app/modules/analysis/components/analysis-sidepanel/tabs/export/pptx-template-dialog/pptx-template-dialog.component";
 import { WorkspaceConfigurationTabComponent } from "./components/analysis-sidepanel/tabs/workspace-configuration/workspace-configuration.component";
 import { LayoutConfiguratorComponent } from "./components/analysis-sidepanel/tabs/workspace-configuration/layout-configurator/layout-configurator.component";
 import { MarkdownModule } from "ngx-markdown";
@@ -66,6 +67,7 @@ const APP_ROUTES: Routes = [
     ZStackItemComponent,
     SelectionComponent,
     ExportTabComponent,
+    PptxTemplateDialogComponent,
     WorkspaceConfigurationTabComponent,
     LayoutConfiguratorComponent,
     ReplaceScanDialogComponent,

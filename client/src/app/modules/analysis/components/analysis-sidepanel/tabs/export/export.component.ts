@@ -10,6 +10,12 @@ import { ScanConfiguration } from "src/app/generated-protos/screen-configuration
 import { DataExporterService } from "src/app/modules/analysis/services/exporter.service";
 import { WorkspaceChartImageExporterService } from "src/app/modules/analysis/services/workspace-chart-image-exporter.service";
 import { RenderCancelledError } from "src/app/modules/widget/services/offscreen-render.utils";
+import { MatDialog } from "@angular/material/dialog";
+import {
+  PptxTemplateDialogComponent,
+  PptxTemplateDialogData,
+  PptxTemplateDialogResponse,
+} from "src/app/modules/analysis/components/analysis-sidepanel/tabs/export/pptx-template-dialog/pptx-template-dialog.component";
 import { ExportProgressTracker } from "src/app/modules/widget/components/widget-export-dialog/export-progress-dialog/export-progress-tracker";
 import { AnalysisLayoutService, SnackbarService } from "src/app/modules/pixlisecore/pixlisecore.module";
 
@@ -49,6 +55,7 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
     private _analysisLayoutService: AnalysisLayoutService,
     private _authService: AuthService,
     private _chartImageExporter: WorkspaceChartImageExporterService,
+    private _dialog: MatDialog,
     private _injector: EnvironmentInjector
   ) {
     let data: WidgetExportDialogData = {
@@ -442,6 +449,11 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
           name: "PowerPoint Slides .pptx",
           type: "template",
           templateAccept: ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          previewTemplate: (file: File) =>
+            this._dialog
+              .open<PptxTemplateDialogComponent, PptxTemplateDialogData, PptxTemplateDialogResponse>(PptxTemplateDialogComponent, { data: { file } })
+              .afterClosed()
+              .pipe(map(response => response?.file || null)),
           description:
             "Fill a PowerPoint template with charts from this workspace. Text boxes containing <tab>-<chart type>-<count> (eg 0-context-image-1) are replaced by that chart",
           selected: false,
