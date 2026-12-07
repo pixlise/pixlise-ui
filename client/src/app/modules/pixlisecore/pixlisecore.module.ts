@@ -36,6 +36,7 @@ import { AuthenticateComponent } from "./components/pages/authenticate/authentic
 import { RouteNotFoundComponent } from "./components/pages/route-not-found/route-not-found.component";
 
 import { SnackBarPopupComponent } from "./components/atoms/snackbar-popup/snackbar-popup.component";
+import { SnackbarDetailsDialogComponent } from "./components/atoms/snackbar-popup/snackbar-details-dialog.component";
 import { ActionButtonComponent } from "./components/atoms/buttons/action-button/action-button.component";
 import { UserMenuPanelComponent } from "../../components/toolbar/user-menu-panel/user-menu-panel.component";
 import { ConfirmDialogComponent } from "./components/atoms/buttons/action-button/confirm-dialog/confirm-dialog.component";
@@ -155,6 +156,7 @@ export { WalkthroughOpenDirective } from "./walkthrough/directives/walkthrough-o
     MagicLinkComponent,
     RouteNotFoundComponent,
     SnackBarPopupComponent,
+    SnackbarDetailsDialogComponent,
     UserMenuPanelComponent,
     NotificationsMenuPanelComponent,
     HotkeysMenuPanelComponent,

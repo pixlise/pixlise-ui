@@ -267,10 +267,14 @@
 
   .export-progress-label {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: 8px;
     font-size: 12px;
     color: rgb(var(--clr-gray-30));
+
+    .export-progress-percent {
+      margin-left: auto;
+    }
 
     .export-progress-message {
       overflow: hidden;

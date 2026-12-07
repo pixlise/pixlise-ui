@@ -10,6 +10,7 @@ import { ScanConfiguration } from "src/app/generated-protos/screen-configuration
 import { DataExporterService } from "src/app/modules/analysis/services/exporter.service";
 import { WorkspaceChartImageExporterService } from "src/app/modules/analysis/services/workspace-chart-image-exporter.service";
 import { RenderCancelledError } from "src/app/modules/widget/services/offscreen-render.utils";
+import { ExportProgressTracker } from "src/app/modules/widget/components/widget-export-dialog/export-progress-dialog/export-progress-tracker";
 import { AnalysisLayoutService, SnackbarService } from "src/app/modules/pixlisecore/pixlisecore.module";
 
 import { WidgetReference } from "src/app/modules/analysis/models/screen-configuration.model";
@@ -541,6 +542,9 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
 
     this.progressPercent = 0;
     this.progressMessage = "Preparing chart export";
+    const tracker = new ExportProgressTracker();
+    tracker.update({ percent: 0, message: this.progressMessage });
+    this.progressTracker = tracker;
 
     return this._chartImageExporter
       .exportAllCharts(
@@ -548,6 +552,7 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
         progress => {
           this.progressPercent = progress.percent;
           this.progressMessage = progress.message;
+          tracker.update(progress);
         },
         abort.signal
       )
@@ -560,10 +565,12 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
           return { chartImages: result.files };
         }),
         finalize(() => {
+          tracker.finish(abort.signal.aborted ? "cancelled" : "complete");
           if (this._chartExportAbort === abort) {
             this._chartExportAbort = null;
             this.progressPercent = null;
             this.progressMessage = "";
+            this.progressTracker = null;
           }
         })
       );

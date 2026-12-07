@@ -162,6 +162,15 @@ POSSIBILITY OF SUCH DAMAGE.
         <div class="export-progress-label">
           <span class="export-progress-message">{{ progressMessage }}</span>
           <span class="export-progress-percent">{{ progressPercent }}%</span>
+          <icon-button
+            *ngIf="progressTracker"
+            class="export-progress-info"
+            icon="assets/button-icons/info.svg"
+            title="Show export progress details"
+            [hasBackground]="false"
+            [hoverYellow]="true"
+            [size]="16"
+            (onClick)="onShowProgressDetails()"></icon-button>
         </div>
         <div class="export-progress-track">
           <div class="export-progress-fill" [style.width.%]="progressPercent"></div>

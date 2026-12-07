@@ -27,8 +27,8 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import { Component, ElementRef, EventEmitter, Inject, OnChanges, OnInit, Output, SimpleChanges, ViewChild } from "@angular/core";
-import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
+import { Component, ElementRef, EventEmitter, Inject, inject, OnChanges, OnInit, Output, SimpleChanges, ViewChild } from "@angular/core";
+import { MAT_DIALOG_DATA, MatDialog, MatDialogRef } from "@angular/material/dialog";
 import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import {
@@ -50,6 +50,8 @@ import { WidgetComponent } from "../widget/widget.component";
 import html2canvas from "html2canvas";
 import C2S from "f2-canvas2svg";
 import { CanvasParams } from "../interactive-canvas/resizing-canvas.component";
+import { ExportProgressTracker } from "./export-progress-dialog/export-progress-tracker";
+import { ExportProgressDialogComponent, ExportProgressDialogData } from "./export-progress-dialog/export-progress-dialog.component";
 
 @Component({
   standalone: false,
@@ -89,6 +91,10 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
   // Optional progress for long running exports. When progressPercent is null, only the spinner is shown
   progressPercent: number | null = null;
   progressMessage: string = "";
+  // Set by exports that track step history/ETA, enables the progress details dialog
+  progressTracker: ExportProgressTracker | null = null;
+
+  private _progressDialog = inject(MatDialog);
 
   // Initial state to restore from
   initialOptions: WidgetExportOption[] = this.copyWidgetExportOptionsDefaultState(this.data.options);
@@ -223,6 +229,14 @@ export class WidgetExportDialogComponent implements OnInit, OnChanges {
 
   // Overridden by exports that support cancelling a long running export
   onCancelExport(): void {}
+
+  onShowProgressDetails(): void {
+    if (!this.progressTracker) {
+      return;
+    }
+    const data: ExportProgressDialogData = { tracker: this.progressTracker, onCancel: () => this.onCancelExport() };
+    this._progressDialog.open(ExportProgressDialogComponent, { data });
+  }
 
   onClear(): void {
     this.errorMessage = "";

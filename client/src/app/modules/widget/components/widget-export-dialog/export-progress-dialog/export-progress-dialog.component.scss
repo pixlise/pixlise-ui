@@ -1,0 +1,186 @@
+// Copyright (c) 2018-2022 California Institute of Technology (“Caltech”). U.S.
+// Government sponsorship acknowledged.
+// All rights reserved.
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+// * Redistributions of source code must retain the above copyright notice, this
+//   list of conditions and the following disclaimer.
+// * Redistributions in binary form must reproduce the above copyright notice,
+//   this list of conditions and the following disclaimer in the documentation
+//   and/or other materials provided with the distribution.
+// * Neither the name of Caltech nor its operating division, the Jet Propulsion
+//   Laboratory, nor the names of its contributors may be used to endorse or
+//   promote products derived from this software without specific prior written
+//   permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+
+.export-progress-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 450px;
+  max-width: 80vw;
+
+  h1 {
+    margin: 0;
+    color: white;
+  }
+
+  .current-step {
+    // Reserve two lines so long chart names don't change the dialog height
+    min-height: 36px;
+    font-size: 14px;
+    line-height: 18px;
+    color: rgb(var(--clr-gray-10));
+    word-break: break-word;
+  }
+
+  .progress-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    .progress-track {
+      flex: 1;
+      height: 6px;
+      border-radius: 3px;
+      background: rgb(var(--clr-gray-70));
+      overflow: hidden;
+
+      .progress-fill {
+        height: 100%;
+        background: rgb(var(--clr-yellow));
+        transition: width 0.2s ease;
+      }
+    }
+
+    .progress-percent {
+      min-width: 36px;
+      text-align: right;
+      font-size: 12px;
+      color: rgb(var(--clr-gray-30));
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+  }
+
+  .stats {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+
+    .stat {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+
+      .stat-label {
+        font-size: 11px;
+        text-transform: uppercase;
+        color: rgb(var(--clr-gray-50));
+      }
+
+      .stat-value {
+        font-size: 13px;
+        color: rgb(var(--clr-gray-10));
+        white-space: nowrap;
+
+        .stat-rate {
+          color: rgb(var(--clr-gray-50));
+        }
+      }
+    }
+  }
+
+  .steps-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    cursor: pointer;
+    user-select: none;
+
+    .chevron {
+      width: 20px;
+      height: 20px;
+      font-size: 20px;
+      color: rgb(var(--clr-gray-30));
+      transition: transform 0.15s ease;
+
+      &.expanded {
+        transform: rotate(90deg);
+      }
+    }
+
+    .steps-label {
+      margin: 0;
+      color: rgb(var(--clr-gray-30));
+    }
+
+    &:hover .chevron,
+    &:hover .steps-label {
+      color: rgb(var(--clr-yellow));
+    }
+  }
+
+  // Fixed height so the dialog doesn't grow as steps arrive
+  .steps {
+    display: flex;
+    flex-direction: column;
+    height: 240px;
+    overflow-y: auto;
+    border: 1px solid rgb(var(--clr-gray-70));
+    border-radius: 4px;
+
+    .step {
+      display: flex;
+      gap: 12px;
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 16px;
+      color: rgb(var(--clr-gray-30));
+
+      &:first-child {
+        color: rgb(var(--clr-gray-10));
+      }
+
+      &:nth-child(even) {
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      &.empty {
+        color: rgb(var(--clr-gray-50));
+      }
+
+      .step-time {
+        flex-shrink: 0;
+        min-width: 48px;
+        color: rgb(var(--clr-gray-50));
+        font-variant-numeric: tabular-nums;
+      }
+
+      .step-message {
+        word-break: break-word;
+      }
+    }
+  }
+
+  .button-container {
+    display: flex;
+    justify-content: flex-end;
+  }
+}
