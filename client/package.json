@@ -13,7 +13,7 @@
     "test": "clear&&ng test",
     "lint": "ng lint",
     "assets:backup": "mkdir -p /tmp/pixlise-assets/assets/ && mv ./dist/pixlise/browser/assets /tmp/pixlise-assets/assets/ && ls -al /tmp/pixlise-assets/assets/",
-    "sentry:sourcemaps": "sentry-cli sourcemaps inject --org sentry --project pixlise ./dist/pixlise/browser/ && sentry-cli --url https://sentry.pixlise.org sourcemaps upload --org sentry --project pixlise ./dist/pixlise/browser",
+    "sentry:sourcemaps": "sentry-cli sourcemaps inject --org sentry --project pixlise ./dist/pixlise/browser/ && if curl -sS --connect-timeout 15 --max-time 20 -o /dev/null https://sentry.pixlise.org/; then sentry-cli --url https://sentry.pixlise.org sourcemaps upload --org sentry --project pixlise ./dist/pixlise/browser/; else echo 'Sentry unreachable, skipping sourcemap upload'; fi",
     "assets:replace": "mv /tmp/pixlise-assets/assets/assets ./dist/pixlise/browser/assets/ && ls -al ./dist/pixlise/browser/assets/"
   },
   "prettier": {
