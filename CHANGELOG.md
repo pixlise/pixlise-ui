@@ -1,4 +1,4 @@
-## 5.4.0 (LATEST)
+## 5.5.0 (LATEST)
 
 ### New Feature
 - New "Files" tab on Datasets page right sidebar
@@ -11,6 +11,8 @@
   - In addition to generating workspaces, export products associated with the workspace can be automatically attached as files
   - Allows happy hour powerpoints to automatically be generated on downlink
   - File-attaching automations are run on first-open of the dataset and this can take up to 15 minutes
+
+## 5.4.0 (2026-12-06)
 
 ### Bug Fixes
 - Fixing pseudo-intensity requests for partial-downloaded datasets
