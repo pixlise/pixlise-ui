@@ -1,4 +1,5 @@
 import { Injectable } from "@angular/core";
+import { TransientCache } from "src/app/modules/pixlisecore/models/transient-cache";
 import { BehaviorSubject, Observable, catchError, combineLatest, concatMap, generate, map, shareReplay, switchMap } from "rxjs";
 import { APIEndpointsService } from "./apiendpoints.service";
 import { APICachedDataService } from "./apicacheddata.service";
@@ -45,7 +46,7 @@ export type SyncedTransform = {
 @Injectable({
   providedIn: "root",
 })
-export class ContextImageDataService {
+export class ContextImageDataService implements TransientCache {
   private _contextModelDataMap = new Map<string, Observable<ContextImageModelLoadedData>>();
 
   private _syncedTransform$: BehaviorSubject<Record<string, SyncedTransform>> = new BehaviorSubject({});
@@ -77,6 +78,19 @@ export class ContextImageDataService {
     const current = this._syncedTransform$.value;
     delete current[id];
     this._syncedTransform$.next(current);
+  }
+
+  snapshotCacheKeys(): Set<string> {
+    return new Set(this._contextModelDataMap.keys());
+  }
+
+  // Drops cached model data (images, scan models), subscribers already holding it are unaffected, it'll be re-fetched if requested again
+  releaseCacheKeysNotIn(snapshot: Set<string>): void {
+    for (const key of Array.from(this._contextModelDataMap.keys())) {
+      if (!snapshot.has(key)) {
+        this._contextModelDataMap.delete(key);
+      }
+    }
   }
 
   clearSyncedTransforms() {

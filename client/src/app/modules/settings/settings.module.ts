@@ -30,6 +30,9 @@ import { ScheduledJobViewComponent } from './pages/jobs/scheduled-job-view/sched
 import { ManageRepositoriesComponent } from './pages/jobs/manage-repositories/manage-repositories.component';
 import { ScheduledJobListComponent } from './pages/jobs/scheduled-job-list/scheduled-job-list.component';
 import { JobListComponent } from './pages/jobs/job-list/job-list.component';
+import { AutomationListComponent } from './pages/jobs/automation-list/automation-list.component';
+import { PickerDropdownComponent } from './pages/jobs/picker-dropdown/picker-dropdown.component';
+import { AutomationEditComponent } from './pages/jobs/automation-edit/automation-edit.component';
 
 export { UserOptionsService } from "./services/user-options.service";
 export { GroupsService } from "./services/groups.service";
@@ -65,6 +68,9 @@ const APP_ROUTES: Routes = [
     ManageRepositoriesComponent,
     ScheduledJobListComponent,
     JobListComponent,
+    AutomationListComponent,
+    AutomationEditComponent,
+    PickerDropdownComponent,
   ],
   imports: [
     CommonModule,

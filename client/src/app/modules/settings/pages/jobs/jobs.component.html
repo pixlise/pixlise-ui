@@ -1,15 +1,21 @@
 <div class="page">
     <div class="list-pane">
         <div class="top-tabs">
-            <div class="tab clickable" [ngClass]="{'selected': !showScheduledJobs}" (click)="onTabActivePastJobs()">
+            <div class="tab clickable" [ngClass]="{'selected': !showScheduledJobs && !showAutomations}" (click)="onTabActivePastJobs()">
                 <span>Active/Past Jobs</span>
                 @if (activeJobs) {
                     <wait-spinner></wait-spinner>
                 }
             </div>
             <div class="tab clickable" [ngClass]="{'selected': showScheduledJobs}" (click)="onTabScheduledJobs()">Scheduled Jobs</div>
+            <div class="tab clickable" [ngClass]="{'selected': showAutomations}" (click)="onTabAutomations()">Automations</div>
         </div>
-        @if (showScheduledJobs) {
+        @if (showAutomations) {
+            <automation-list
+                #automationList
+                [selectedAutomationId]="selectedAutomation?.id || ''"
+                (onSelectAutomation)="onSelectAutomation($event)"></automation-list>
+        } @else if (showScheduledJobs) {
             <scheduled-job-list
                 [selectedScheduledJobId]="selectedScheduledJob?.id || ''"
                 (onUpdateScheduledJob)="onUpdateScheduledJob($event)"
@@ -24,7 +30,17 @@
         }
     </div>
     <div class="info-pane">
-        @if (selectedJob) {
+        @if (showAutomations) {
+            @if (selectedAutomation) {
+                <automation-edit
+                    [automation]="selectedAutomation"
+                    (onSaved)="onAutomationSaved($event)"
+                    (onChanged)="onAutomationChanged()"
+                    (onDeleted)="onAutomationDeleted()"></automation-edit>
+            } @else {
+                <div>Select an automation!</div>
+            }
+        } @else if (selectedJob) {
             <general-job-view [job]="selectedJob"/>
             @if (isQuantJob(selectedJob)) {
                 <quant-job-view

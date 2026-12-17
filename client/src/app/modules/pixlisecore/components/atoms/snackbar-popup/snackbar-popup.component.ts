@@ -27,9 +27,10 @@
 // ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 // POSSIBILITY OF SUCH DAMAGE.
 
-import { Component, ElementRef, Inject, ViewChild } from "@angular/core";
+import { Component, Inject } from "@angular/core";
+import { MatDialog, MatDialogRef } from "@angular/material/dialog";
 import { MAT_SNACK_BAR_DATA, MatSnackBarRef } from "@angular/material/snack-bar";
-import { PushButtonComponent } from "../buttons/push-button/push-button.component";
+import { SnackbarDetailsDialogComponent, SnackbarDetailsDialogData } from "./snackbar-details-dialog.component";
 
 interface SnackBarPopupData {
   message: string;
@@ -45,12 +46,18 @@ interface SnackBarPopupData {
   styleUrls: ["./snackbar-popup.component.scss"],
 })
 export class SnackBarPopupComponent {
-  @ViewChild("detailsModal") detailsModal!: ElementRef;
+  private _detailsDialogRef: MatDialogRef<SnackbarDetailsDialogComponent> | null = null;
 
   constructor(
     public snackBarRef: MatSnackBarRef<SnackBarPopupComponent>,
-    @Inject(MAT_SNACK_BAR_DATA) public data: SnackBarPopupData
+    @Inject(MAT_SNACK_BAR_DATA) public data: SnackBarPopupData,
+    private _dialog: MatDialog
   ) {}
+
+  openDetails(): void {
+    const data: SnackbarDetailsDialogData = { type: this.data.type, icon: this.icon, message: this.data.message, details: this.data.details || "" };
+    this._detailsDialogRef = this._dialog.open(SnackbarDetailsDialogComponent, { data });
+  }
 
   public close(): void {
     this.closeDetailsModal();
@@ -71,8 +78,7 @@ export class SnackBarPopupComponent {
   }
 
   private closeDetailsModal(): void {
-    if (this.detailsModal && this.detailsModal instanceof PushButtonComponent) {
-      (this.detailsModal as PushButtonComponent).closeDialog();
-    }
+    this._detailsDialogRef?.close();
+    this._detailsDialogRef = null;
   }
 }

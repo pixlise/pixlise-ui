@@ -275,8 +275,8 @@ export class PanZoom implements CanvasWorldTransform {
   }
 
   // Calculates a transform that describes showing rectRequested on the canvas. Canvas has top-left=(0,0) and
-  // rect needs to be relative to this origin also.
-  resetViewToRect(rectRequested: Rect, uniformXYScale: boolean): void {
+  // rect needs to be relative to this origin also. If canvasArea is given, the rect is fitted within that part of the canvas
+  resetViewToRect(rectRequested: Rect, uniformXYScale: boolean, canvasArea?: Rect): void {
     /*
 console.log(
 'resetViewToRect: rect=('+rectRequested.x.toLocaleString()+','+rectRequested.y.toLocaleString()+') '+
@@ -292,7 +292,8 @@ rectRequested.w.toLocaleString()+'x'+rectRequested.h.toLocaleString()+
       return;
     }
 
-    let scale = new Point(this.canvasParams.width / zoomToW, this.canvasParams.height / zoomToH);
+    const area = canvasArea || new Rect(0, 0, this.canvasParams.width, this.canvasParams.height);
+    let scale = new Point(area.w / zoomToW, area.h / zoomToH);
     if (uniformXYScale) {
       scale.x = Math.min(scale.x, scale.y);
       scale.y = scale.x;
@@ -306,8 +307,8 @@ rectRequested.w.toLocaleString()+'x'+rectRequested.h.toLocaleString()+
 
     // Work out the pan value
     let pan = new Point(
-      -(rectRequested.x + zoomToW / 2) * scale.x + this.canvasParams.width / 2,
-      -(rectRequested.y + zoomToH / 2) * scale.y + this.canvasParams.height / 2
+      -(rectRequested.x + zoomToW / 2) * scale.x + area.x + area.w / 2,
+      -(rectRequested.y + zoomToH / 2) * scale.y + area.y + area.h / 2
     );
     //pan.x = this.pan.x;
     //pan.y = this.pan.y;

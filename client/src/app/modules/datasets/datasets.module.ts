@@ -19,6 +19,13 @@ import { DuplicateWorkspaceDialogComponent } from "./components/atoms/duplicate-
 import { InViewportDirective } from "./directives/in-viewport.directive";
 
 
+import { ScanFilesComponent } from "./components/atoms/scan-files/scan-files.component";
+import { ScanFilePreviewDialogComponent } from "./components/atoms/scan-file-preview-dialog/scan-file-preview-dialog.component";
+import { ScanWorkspacesComponent } from "./components/atoms/scan-workspaces/scan-workspaces.component";
+import { AutomationPromptDialogComponent } from "./components/atoms/automation-prompt-dialog/automation-prompt-dialog.component";
+import { AutomationRunDetailsDialogComponent } from "./components/atoms/automation-run-details-dialog/automation-run-details-dialog.component";
+import { ScanWorkspaceStatusIconComponent } from "./components/atoms/scan-workspace-status-icon/scan-workspace-status-icon.component";
+
 const APP_ROUTES: Routes = [
   {
     path: "",
@@ -51,6 +58,12 @@ const APP_ROUTES: Routes = [
     DatasetFilterMenuComponent,
     LogViewerComponent,
     DuplicateWorkspaceDialogComponent,
+    ScanFilesComponent,
+    ScanFilePreviewDialogComponent,
+    ScanWorkspacesComponent,
+    AutomationPromptDialogComponent,
+    AutomationRunDetailsDialogComponent,
+    ScanWorkspaceStatusIconComponent,
   ],
   imports: [
     CommonModule,

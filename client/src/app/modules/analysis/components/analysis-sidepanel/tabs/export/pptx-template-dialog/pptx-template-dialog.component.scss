@@ -1,0 +1,431 @@
+// Copyright (c) 2018-2022 California Institute of Technology (“Caltech”). U.S.
+// Government sponsorship acknowledged.
+// All rights reserved.
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+// * Redistributions of source code must retain the above copyright notice, this
+//   list of conditions and the following disclaimer.
+// * Redistributions in binary form must reproduce the above copyright notice,
+//   this list of conditions and the following disclaimer in the documentation
+//   and/or other materials provided with the distribution.
+// * Neither the name of Caltech nor its operating division, the Jet Propulsion
+//   Laboratory, nor the names of its contributors may be used to endorse or
+//   promote products derived from this software without specific prior written
+//   permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+
+.pptx-template-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 760px;
+  max-width: 100%;
+  max-height: 90vh;
+  overflow: hidden;
+
+  > * {
+    flex-shrink: 0;
+  }
+
+  header {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+
+    h1 {
+      margin: 0;
+      color: white;
+    }
+
+    .file-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+
+      .file-name {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        color: rgb(var(--clr-gray-30));
+      }
+    }
+  }
+
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: rgb(var(--clr-gray-30));
+
+    &.error {
+      color: rgb(var(--clr-red));
+    }
+  }
+
+  // Scrolls when it can't all fit, so the header and buttons are always visible
+  .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    // The preview is sized to the available width, so don't let a scrollbar appearing change it
+    scrollbar-gutter: stable;
+
+    > :not(.charts) {
+      flex-shrink: 0;
+    }
+  }
+
+  .preview-container {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .slide-frame {
+    flex-shrink: 0;
+    border: 1px solid rgb(var(--clr-gray-70));
+    overflow: hidden;
+  }
+
+  .slide {
+    position: relative;
+    overflow: hidden;
+
+    .element {
+      position: absolute;
+      box-sizing: border-box;
+
+      .element-image {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: fill;
+      }
+
+      .element-label {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 11px;
+        color: rgb(var(--clr-gray-30));
+        border: 1px dashed rgb(var(--clr-gray-50));
+      }
+
+      .element-text {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: visible;
+
+        .paragraph {
+          white-space: pre-wrap;
+          word-break: break-word;
+          line-height: 1.15;
+        }
+      }
+    }
+  }
+
+  .slot-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 4px;
+    padding: 4px;
+    container-type: size;
+
+    .chart-icon {
+      flex: 0 1 48px;
+      min-height: 0;
+      max-width: 60%;
+    }
+
+    template-picker {
+      flex-shrink: 0;
+    }
+
+    // Too short to fit a legible icon as well as the dropdown
+    @container (max-height: 56px) {
+      .chart-icon {
+        display: none;
+      }
+    }
+
+    &.tag-slot {
+      border: 2px dashed rgb(var(--clr-yellow));
+      background: rgba(0, 0, 0, 0.35);
+
+      &.skipped {
+        border-color: rgb(var(--clr-gray-50));
+        background: rgba(0, 0, 0, 0.15);
+      }
+    }
+
+    &.picture-slot {
+      align-items: flex-end;
+      justify-content: flex-start;
+
+      &.converted {
+        align-items: center;
+        justify-content: center;
+        border: 2px dashed rgb(var(--clr-yellow));
+        background: rgba(0, 0, 0, 0.5);
+      }
+    }
+
+    .convert-btn {
+      cursor: pointer;
+      padding: 2px 8px;
+      border: 1px solid rgb(var(--clr-gray-30));
+      border-radius: 4px;
+      background: rgba(0, 0, 0, 0.7);
+      color: white;
+      font-size: 11px;
+
+      &:hover {
+        border-color: rgb(var(--clr-yellow));
+        color: rgb(var(--clr-yellow));
+      }
+    }
+  }
+
+  .slide-nav {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      color: rgb(var(--clr-gray-30));
+
+      &:hover:not(:disabled) {
+        color: rgb(var(--clr-yellow));
+      }
+
+      &:disabled {
+        cursor: default;
+        opacity: 0.3;
+      }
+    }
+
+    .slide-numbers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .slide-number {
+      min-width: 24px;
+      height: 24px;
+      padding: 0 4px;
+      cursor: pointer;
+      border: 1px solid rgb(var(--clr-gray-60));
+      border-radius: 4px;
+      background: transparent;
+      color: rgb(var(--clr-gray-30));
+      font-size: 12px;
+
+      &.has-slots {
+        border-color: rgb(var(--clr-gray-30));
+        color: rgb(var(--clr-gray-10));
+      }
+
+      &.active {
+        border-color: rgb(var(--clr-yellow));
+        color: rgb(var(--clr-yellow));
+      }
+    }
+  }
+
+  .charts-toggle {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    user-select: none;
+
+    .chevron {
+      width: 20px;
+      height: 20px;
+      font-size: 20px;
+      color: rgb(var(--clr-gray-30));
+      transition: transform 0.15s ease;
+
+      &.expanded {
+        transform: rotate(90deg);
+      }
+    }
+
+    h5 {
+      margin: 0;
+      color: rgb(var(--clr-gray-30));
+    }
+
+    .charts-summary {
+      margin-left: auto;
+      font-size: 12px;
+      color: rgb(var(--clr-gray-50));
+
+      &.has-problems {
+        color: rgb(var(--clr-orange));
+      }
+    }
+
+    &:hover .chevron,
+    &:hover h5 {
+      color: rgb(var(--clr-yellow));
+    }
+  }
+
+  .text-fields {
+    .field-help {
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 16px;
+      color: rgb(var(--clr-gray-50));
+      font-family: monospace;
+
+      .help-label {
+        font-family: inherit;
+        color: rgb(var(--clr-gray-30));
+      }
+    }
+
+    .chart-row {
+      .col-name {
+        font-family: monospace;
+      }
+
+      .col-tag {
+        font-family: inherit;
+      }
+
+      &.invalid .col-tag {
+        color: rgb(var(--clr-orange));
+      }
+    }
+  }
+
+  // Shrinks before the dialog body needs to scroll
+  .charts {
+    flex: 0 1 200px;
+    min-height: 80px;
+    overflow-y: auto;
+    border: 1px solid rgb(var(--clr-gray-70));
+    border-radius: 4px;
+
+    .chart-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      color: rgb(var(--clr-gray-30));
+
+      &:nth-child(even) {
+        background: rgba(255, 255, 255, 0.03);
+      }
+
+      &.header {
+        position: sticky;
+        top: 0;
+        background: rgb(var(--clr-gray-80));
+        font-size: 11px;
+        text-transform: uppercase;
+        color: rgb(var(--clr-gray-50));
+      }
+
+      &.placed {
+        color: rgb(var(--clr-gray-10));
+      }
+
+      &.empty {
+        color: rgb(var(--clr-gray-50));
+      }
+
+      span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .col-name {
+        flex: 3;
+      }
+
+      .col-tag {
+        flex: 3;
+        font-family: monospace;
+      }
+
+      .col-tab {
+        flex: 2;
+      }
+
+      .col-slides {
+        flex: 1;
+        display: flex;
+        gap: 4px;
+      }
+
+      .slide-link {
+        cursor: pointer;
+        padding: 0 4px;
+        border: 1px solid rgb(var(--clr-gray-60));
+        border-radius: 3px;
+        background: transparent;
+        color: rgb(var(--clr-yellow));
+        font-size: 11px;
+      }
+
+      .not-placed {
+        color: rgb(var(--clr-gray-60));
+      }
+    }
+  }
+
+  .button-container {
+    display: flex;
+    align-items: center;
+
+    .spacer {
+      flex: 1;
+    }
+  }
+}

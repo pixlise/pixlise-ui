@@ -61,6 +61,7 @@ export class WidgetExportButtonComponent implements OnInit, OnChanges {
   @Output() selectROIsOption = new EventEmitter<any>();
   @Output() selectExpressionsOption = new EventEmitter<any>();
   @Output() selectImagesOption = new EventEmitter<any>();
+  @Output() selectTemplateOption = new EventEmitter<any>();
   @Output() updateValue = new EventEmitter<any>();
   @Output() selectColor = new EventEmitter<any>();
   @Input() toggleable?: boolean = false;
@@ -224,6 +225,40 @@ export class WidgetExportButtonComponent implements OnInit, OnChanges {
       this.accordionOpen = true;
       if (response) {
         this.onSelectExpressionsOption(response.selectedExpressions);
+      }
+    });
+  }
+
+  onSelectTemplate(input: HTMLInputElement) {
+    if (this.option?.templateFile && this.option.previewTemplate) {
+      this.reviewTemplate(this.option.templateFile);
+    } else {
+      input.click();
+    }
+  }
+
+  onTemplateFileChosen(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] || null;
+    // Clear so picking the same file again still fires a change
+    input.value = "";
+    if (file) {
+      this.reviewTemplate(file);
+    }
+  }
+
+  private reviewTemplate(file: File) {
+    const option = this.option;
+    if (!option) {
+      return;
+    }
+    if (!option.previewTemplate) {
+      this.selectTemplateOption.emit({ option, event: file });
+      return;
+    }
+    option.previewTemplate(file).subscribe(result => {
+      if (result) {
+        this.selectTemplateOption.emit({ option, event: result });
       }
     });
   }

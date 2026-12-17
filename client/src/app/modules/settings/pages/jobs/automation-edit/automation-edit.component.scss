@@ -1,0 +1,123 @@
+@import "variables.scss";
+
+.automation-edit {
+    display: flex;
+    flex-direction: column;
+    gap: $sz-unit;
+    padding: $sz-double;
+    max-width: 900px;
+
+    .header {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    h4 {
+        margin-top: $sz-double;
+        color: $clr-gray-10;
+        font-weight: bold;
+        text-transform: uppercase;
+        font-size: 12px;
+        border-bottom: 1px solid $clr-gray-70;
+        padding-bottom: $sz-half;
+    }
+
+    .fields {
+        td {
+            padding: $sz-half;
+            vertical-align: middle;
+        }
+
+        td:nth-child(1) {
+            font-weight: bold;
+            width: 180px;
+            color: $clr-gray-30;
+        }
+
+        td.top {
+            vertical-align: top;
+        }
+
+        input[type="text"] {
+            width: 360px;
+        }
+
+        mat-select {
+            width: 360px !important;
+        }
+
+        picker-dropdown {
+            width: 364px;
+        }
+    }
+
+    .hint {
+        color: $clr-gray-30;
+        font-size: 12px;
+        margin-left: $sz-unit;
+    }
+
+    .products {
+        display: flex;
+        flex-direction: column;
+        gap: $sz-half;
+
+        .template-row {
+            display: flex;
+            flex-direction: row;
+            align-items: center;
+            gap: $sz-unit;
+            margin-left: 32px;
+
+            .template-name {
+                color: $clr-gray-10;
+            }
+
+            .missing {
+                color: $clr-gray-30;
+                font-style: italic;
+            }
+
+            .file-btn input {
+                display: none;
+            }
+        }
+    }
+
+    .buttons {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: flex-end;
+        gap: $sz-unit;
+        margin-top: $sz-double;
+
+        .validation {
+            flex: 1;
+            text-align: right;
+            color: $clr-orange;
+        }
+    }
+
+    .runs {
+        width: 100%;
+        border-collapse: collapse;
+
+        th {
+            text-align: left;
+            color: $clr-gray-30;
+            padding: $sz-half;
+        }
+
+        td {
+            padding: $sz-half;
+            border-top: 1px solid $clr-gray-80;
+        }
+
+        .error {
+            color: $clr-orange;
+        }
+    }
+}

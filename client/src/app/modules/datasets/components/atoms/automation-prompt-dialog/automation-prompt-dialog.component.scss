@@ -1,0 +1,47 @@
+@import "variables.scss";
+
+.automation-prompt-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: $sz-unit;
+  max-width: 520px;
+
+  h1 {
+    color: white;
+  }
+
+  .intro {
+    color: $clr-gray-30;
+  }
+
+  .automations {
+    display: flex;
+    flex-direction: column;
+    gap: $sz-half;
+    padding: $sz-unit;
+    background-color: $clr-gray-90;
+    border-radius: $sz-half;
+
+    .name {
+      color: $clr-gray-10;
+      font-weight: bold;
+    }
+
+    .detail {
+      margin-left: 32px;
+      color: $clr-gray-30;
+      font-size: 12px;
+    }
+  }
+
+  .warning {
+    color: $clr-orange;
+    font-size: 12px;
+  }
+
+  .button-container {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+}

@@ -1,0 +1,128 @@
+@import "variables.scss";
+
+:host {
+  display: block;
+}
+
+.dropdown-button {
+  display: flex;
+  align-items: center;
+  height: 19px;
+  padding: 3px 0;
+  background: #454c50;
+  border-radius: 4px;
+  border: 2px solid rgb(var(--clr-gray-60));
+  cursor: pointer;
+
+  .label {
+    flex: 1;
+    min-width: 0;
+    margin: 0 8px;
+    font-size: 14px;
+    font-weight: bold;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &.placeholder {
+      font-weight: normal;
+      color: rgb(var(--clr-gray-40));
+    }
+  }
+
+  svg {
+    flex-shrink: 0;
+    fill: #a9adaf;
+  }
+}
+
+.picker-dropdown-panel {
+  display: flex;
+  flex-direction: column;
+  width: 360px;
+  max-height: 400px;
+  margin: -8px;
+  background-color: rgb(var(--clr-gray-90));
+
+  .search-container {
+    display: flex;
+    align-items: center;
+    box-shadow: 0px $sz-half $sz-half rgb(0 0 0 / 25%);
+    padding: $sz-half;
+
+    input {
+      flex: 1;
+      background-color: rgb(var(--clr-gray-90));
+      color: white;
+      padding: $sz-half;
+      border: none;
+      outline: none;
+    }
+
+    .sort {
+      margin-right: $sz-half;
+      font-size: 12px;
+      color: rgb(var(--clr-gray-40));
+      cursor: pointer;
+
+      &:hover {
+        color: white;
+      }
+    }
+  }
+
+  .sections {
+    flex: 1;
+    overflow-y: auto;
+
+    h3 {
+      margin: 0;
+      font-size: 14px;
+      color: rgb(var(--clr-gray-40));
+      background-color: rgb(var(--clr-gray-80));
+      padding: $sz-half $sz-unit;
+    }
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: $sz-half;
+    padding: $sz-half $sz-unit;
+    cursor: pointer;
+
+    &:hover {
+      background-color: rgb(var(--clr-gray-70));
+    }
+
+    &.selected .item-label {
+      color: rgb(var(--clr-yellow));
+    }
+
+    .item-text {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .item-label {
+      color: white;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .item-detail {
+      font-size: 12px;
+      color: rgb(var(--clr-gray-40));
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .empty {
+    padding: $sz-unit;
+    color: rgb(var(--clr-gray-40));
+    font-style: italic;
+  }
+}

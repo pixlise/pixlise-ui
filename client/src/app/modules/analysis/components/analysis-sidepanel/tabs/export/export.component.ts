@@ -1,13 +1,22 @@
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, EnvironmentInjector, OnDestroy, OnInit } from "@angular/core";
 import { AuthService, User } from "@auth0/auth0-angular";
 
-import { combineLatest, map, Observable, of, Subscription, switchMap } from "rxjs";
+import { combineLatest, finalize, map, Observable, of, Subscription, switchMap } from "rxjs";
 
 import { QuantificationSummary } from "src/app/generated-protos/quantification-meta";
 import { ScanInstrument, scanInstrumentFromJSON, scanInstrumentToJSON, ScanItem } from "src/app/generated-protos/scan";
 import { ScanConfiguration } from "src/app/generated-protos/screen-configuration";
 
 import { DataExporterService } from "src/app/modules/analysis/services/exporter.service";
+import { WorkspaceChartImageExporterService } from "src/app/modules/analysis/services/workspace-chart-image-exporter.service";
+import { RenderCancelledError } from "src/app/modules/widget/services/offscreen-render.utils";
+import { MatDialog } from "@angular/material/dialog";
+import {
+  PptxTemplateDialogComponent,
+  PptxTemplateDialogData,
+  PptxTemplateDialogResponse,
+} from "src/app/modules/analysis/components/analysis-sidepanel/tabs/export/pptx-template-dialog/pptx-template-dialog.component";
+import { ExportProgressTracker } from "src/app/modules/widget/components/widget-export-dialog/export-progress-dialog/export-progress-tracker";
 import { AnalysisLayoutService, SnackbarService } from "src/app/modules/pixlisecore/pixlisecore.module";
 
 import { WidgetReference } from "src/app/modules/analysis/models/screen-configuration.model";
@@ -38,11 +47,16 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
 
   layoutWidgets: WidgetReference[] = [];
 
+  private _chartExportAbort: AbortController | null = null;
+
   constructor(
     private _snackService: SnackbarService,
     private _exporterService: DataExporterService,
     private _analysisLayoutService: AnalysisLayoutService,
-    private _authService: AuthService
+    private _authService: AuthService,
+    private _chartImageExporter: WorkspaceChartImageExporterService,
+    private _dialog: MatDialog,
+    private _injector: EnvironmentInjector
   ) {
     let data: WidgetExportDialogData = {
       title: "",
@@ -143,6 +157,11 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
 
   ngOnDestroy() {
     this._subs.unsubscribe();
+    this._chartExportAbort?.abort();
+  }
+
+  override onCancelExport(): void {
+    this._chartExportAbort?.abort();
   }
 
   loadScanOptions(): void {
@@ -415,6 +434,34 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
           },
         },
         {
+          id: "workspaceChartImages",
+          name: "All Workspace Charts .png",
+          type: "checkbox",
+          description:
+            "Export a PNG of every chart on every tab of this workspace. May take a while if expressions need to run",
+          selected: false,
+          updateCounts: (selection, selected) => {
+            return { workspaceChartImages: this._chartImageExporter.getExportableChartCount() };
+          },
+        },
+        {
+          id: "powerpointSlides",
+          name: "PowerPoint Slides .pptx",
+          type: "template",
+          templateAccept: ".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation",
+          previewTemplate: (file: File) =>
+            this._dialog
+              .open<PptxTemplateDialogComponent, PptxTemplateDialogData, PptxTemplateDialogResponse>(PptxTemplateDialogComponent, { data: { file } })
+              .afterClosed()
+              .pipe(map(response => response?.file || null)),
+          description:
+            "Fill a PowerPoint template with charts from this workspace. Text boxes containing <tab>-<chart type>-<count> (eg 0-context-image-1) are replaced by that chart",
+          selected: false,
+          updateCounts: (selection, selected) => {
+            return { powerpointSlides: selection?.dataProducts["powerpointSlides"]?.templateFile ? 1 : 0 };
+          },
+        },
+        {
           id: "images",
           name: "Context Images .png",
           type: "images",
@@ -461,6 +508,12 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
           requests.push(this._exporterService.getContextImages(request.dataProducts["images"].selectedImagePaths, includeRawTIFFs));
         }
 
+        const exportChartImages = !!request.dataProducts["workspaceChartImages"]?.selected;
+        const pptxTemplate = request.dataProducts["powerpointSlides"]?.selected ? request.dataProducts["powerpointSlides"]?.templateFile || null : null;
+        if (exportChartImages || pptxTemplate) {
+          requests.push(this.exportWorkspaceCharts(exportChartImages, pptxTemplate));
+        }
+
         if (requests.length === 0) {
           this._snackService.openError("No items selected for export", "Please select or configure at least one item to export.");
           observer.complete();
@@ -490,6 +543,14 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
             observer.complete();
           },
           error: err => {
+            if (err instanceof RenderCancelledError) {
+              // Complete without emitting so the export pipeline stays alive for the next export
+              this.loading = false;
+              this._snackService.openWarning("Export cancelled");
+              observer.complete();
+              return;
+            }
+
             observer.error(err);
             this._snackService.openError("Error exporting data", err);
             this.onExportError(err);
@@ -498,6 +559,48 @@ export class ExportTabComponent extends WidgetExportDialogComponent implements O
         });
       });
     });
+  }
+
+  private exportWorkspaceCharts(chartImages: boolean, pptxTemplate: File | null): Observable<WidgetExportData> {
+    this._chartExportAbort?.abort();
+    const abort = new AbortController();
+    this._chartExportAbort = abort;
+
+    this.progressPercent = 0;
+    this.progressMessage = "Preparing chart export";
+    const tracker = new ExportProgressTracker();
+    tracker.update({ percent: 0, message: this.progressMessage });
+    this.progressTracker = tracker;
+
+    return this._chartImageExporter
+      .exportCharts(
+        this._injector,
+        { chartImages, pptxTemplate, pptxFileName: pptxTemplate?.name },
+        progress => {
+          this.progressPercent = progress.percent;
+          this.progressMessage = progress.message;
+          tracker.update(progress);
+        },
+        abort.signal
+      )
+      .pipe(
+        map(result => {
+          if (result.failed.length > 0) {
+            const details = result.failed.map(failure => `${failure.label}: ${failure.reason}`).join("\n");
+            this._snackService.openWarning(`${result.failed.length} chart(s) could not be exported`, details);
+          }
+          return { chartImages: result.files, pptxFiles: result.pptxFiles };
+        }),
+        finalize(() => {
+          tracker.finish(abort.signal.aborted ? "cancelled" : "complete");
+          if (this._chartExportAbort === abort) {
+            this._chartExportAbort = null;
+            this.progressPercent = null;
+            this.progressMessage = "";
+            this.progressTracker = null;
+          }
+        })
+      );
   }
 
   private getExportProductsForScan(userId: string, scanGroupOption: WidgetExportOption, request: WidgetExportRequest): Observable<WidgetExportData> {

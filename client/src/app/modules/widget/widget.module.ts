@@ -12,6 +12,7 @@ import { DragDropModule } from "@angular/cdk/drag-drop";
 import { ScrollingModule } from "@angular/cdk/scrolling";
 import { ROIModule } from "src/app/modules/roi/roi.module";
 import { WidgetExportDialogComponent } from "src/app/modules/widget/components/widget-export-dialog/widget-export-dialog.component";
+import { ExportProgressDialogComponent } from "src/app/modules/widget/components/widget-export-dialog/export-progress-dialog/export-progress-dialog.component";
 import { WidgetExportButtonComponent } from "./components/widget-export-dialog/widget-export-button/widget-export-button.component";
 import { WidgetSwitcherComponent } from "./components/widget-switcher/widget-switcher.component";
 import { WidgetSwitcherOverlayComponent } from "./components/widget-switcher/widget-switcher-overlay/widget-switcher-overlay.component";
@@ -27,6 +28,7 @@ import { MarkdownModule } from "ngx-markdown";
     WidgetConfigurationButtonComponent,
     InteractiveCanvasComponent,
     WidgetExportDialogComponent,
+    ExportProgressDialogComponent,
     WidgetExportButtonComponent,
     WidgetSwitcherComponent,
     WidgetSwitcherOverlayComponent,

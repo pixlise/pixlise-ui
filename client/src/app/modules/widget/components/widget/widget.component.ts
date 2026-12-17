@@ -468,6 +468,10 @@ export class WidgetComponent implements OnInit, OnDestroy, AfterContentInit {
     });
   }
 
+  get currentWidgetInstance(): any {
+    return this._currentWidgetRef?.instance ?? null;
+  }
+
   get widgetKeyItems() {
     if (!this._currentWidgetRef?.instance) {
       return [];

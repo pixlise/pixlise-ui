@@ -1,0 +1,94 @@
+<!--
+Copyright (c) 2018-2022 California Institute of Technology (“Caltech”). U.S.
+Government sponsorship acknowledged.
+All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+* Neither the name of Caltech nor its operating division, the Jet Propulsion
+  Laboratory, nor the names of its contributors may be used to endorse or
+  promote products derived from this software without specific prior written
+  permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+-->
+
+<span
+  cdkOverlayOrigin
+  #origin="cdkOverlayOrigin"
+  class="picker-trigger"
+  [class.inline]="triggerStyle === 'inline'"
+  [class.box]="triggerStyle === 'box'"
+  [class.invalid]="invalid"
+  [class.open]="isOpen"
+  [title]="value"
+  (click)="toggle()"
+  ><span class="trigger-label">{{ displayLabel }}</span
+  ><mat-icon *ngIf="triggerStyle === 'box'" class="trigger-arrow">arrow_drop_down</mat-icon></span
+><ng-template
+  cdkConnectedOverlay
+  [cdkConnectedOverlayOrigin]="origin"
+  [cdkConnectedOverlayOpen]="isOpen"
+  [cdkConnectedOverlayPositions]="positions"
+  [cdkConnectedOverlayHasBackdrop]="true"
+  cdkConnectedOverlayBackdropClass="empty-overlay-backdrop"
+  (attach)="onAttached()"
+  (backdropClick)="close()"
+  (detach)="close()"
+  (overlayKeydown)="$event.key === 'Escape' && close()">
+  <div class="template-picker-panel">
+    <div class="search">
+      <mat-icon class="search-icon">search</mat-icon>
+      <input
+        #searchInput
+        type="text"
+        maxlength="100"
+        [placeholder]="searchPlaceholder"
+        [(ngModel)]="search"
+        (ngModelChange)="onSearch()"
+        (keydown.enter)="onSearchEnter()" />
+    </div>
+    <div class="current" [title]="value">Current: {{ value || displayLabel }}</div>
+    <div *ngIf="visiblePinned.length > 0" class="pinned-options">
+      <div *ngFor="let option of visiblePinned" class="option pinned" [class.selected]="isSelected(option)" [title]="option.value" (click)="select(option)">
+        <span class="option-label">{{ option.label }}</span>
+        <span class="option-preview">{{ getPreview(option.value) }}</span>
+      </div>
+    </div>
+    <div #groupList class="groups">
+      <div *ngFor="let group of visibleGroups" class="group">
+        <div class="group-header" [class.searching]="isSearching" (click)="toggleGroup(group)">
+          <mat-icon class="chevron" [class.expanded]="isExpanded(group)">chevron_right</mat-icon>
+          <span class="group-label">{{ group.label }}</span>
+          <span class="group-count">{{ group.options.length }}</span>
+        </div>
+        <ng-container *ngIf="isExpanded(group)">
+          <ng-container *ngFor="let option of group.options; let idx = index">
+            <div *ngIf="showSection(group, idx)" class="section">{{ option.section }}</div>
+            <div class="option" [class.selected]="isSelected(option)" [class.indented]="!!option.section" [title]="option.value" (click)="select(option)">
+              <span class="option-label">{{ option.label }}</span>
+              <span class="option-preview">{{ getPreview(option.value) }}</span>
+            </div>
+          </ng-container>
+        </ng-container>
+      </div>
+      <div *ngIf="visibleGroups.length === 0 && visiblePinned.length === 0" class="empty">No matching fields</div>
+    </div>
+  </div>
+</ng-template>

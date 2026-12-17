@@ -1,0 +1,48 @@
+<div class="dlg-border-with-backdrop run-details-dlg">
+  <div class="title">
+    <scan-workspace-status-icon [state]="data.item.state" [hasWarnings]="messages.length > 0"></scan-workspace-status-icon>
+    <h1>{{ data.item.automation.name }}</h1>
+  </div>
+
+  <table class="fields">
+    <tr>
+      <td>Status</td>
+      <td class="status {{ data.item.state }}" [class.warn]="data.item.state === 'complete' && messages.length > 0">{{ statusLabel }}</td>
+    </tr>
+    @if (data.item.run?.runUser?.name || data.item.run?.runUserId) {
+      <tr>
+        <td>By</td>
+        <td>{{ data.item.run?.runUser?.name || data.item.run?.runUserId }}</td>
+      </tr>
+    }
+    @if (data.item.run?.startedUnixSec) {
+      <tr>
+        <td>Started</td>
+        <td>{{ data.item.run!.startedUnixSec * 1000 | date: "medium" }}</td>
+      </tr>
+    }
+    @if (data.item.run?.completedUnixSec) {
+      <tr>
+        <td>Finished</td>
+        <td>{{ data.item.run!.completedUnixSec * 1000 | date: "medium" }} ({{ duration }})</td>
+      </tr>
+    }
+    @if (data.item.run?.fileIds?.length) {
+      <tr>
+        <td>Files</td>
+        <td>{{ data.item.run!.fileIds.length }} attached to the scan</td>
+      </tr>
+    }
+  </table>
+
+  @if (messages.length > 0) {
+    <div class="messages-label">{{ data.item.state === "error" ? "Error" : "Warnings" }}</div>
+    <div class="messages">
+      <div *ngFor="let msg of messages" class="message" [class.error]="data.item.state === 'error'">{{ msg }}</div>
+    </div>
+  }
+
+  <div class="gap-separated-horizontal-elements button-container">
+    <push-button buttonStyle="yellow" (onClick)="onClose()">Close</push-button>
+  </div>
+</div>

@@ -1,0 +1,105 @@
+@import "variables.scss";
+
+:host {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.scan-workspaces {
+  display: flex;
+  flex-direction: column;
+  gap: $sz-half;
+  padding: 8px 12px;
+
+  .section-label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: $sz-unit;
+    color: $clr-gray-30;
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: uppercase;
+  }
+
+  .workspace-item {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: $sz-unit;
+    padding: $sz-unit;
+    background-color: $clr-gray-80;
+    border-radius: $sz-half;
+
+    .info {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      flex: 1;
+      min-width: 0;
+    }
+
+  .name {
+    color: $clr-gray-10;
+    font-weight: bold;
+  }
+
+  .clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+    .creator {
+      flex-shrink: 0;
+    }
+
+    .buttons {
+      display: flex;
+      flex-direction: row;
+      align-items: center;
+      gap: $sz-unit;
+    }
+  }
+
+  .status.clickable {
+    cursor: pointer;
+
+    &:hover {
+      opacity: 0.8;
+    }
+  }
+
+  .regen-btn {
+    font-size: 20px;
+    width: 20px;
+    height: 20px;
+    color: $clr-gray-30;
+    cursor: pointer;
+
+    &:hover {
+      color: $clr-yellow;
+    }
+  }
+
+  .detail {
+    font-size: 12px;
+    color: $clr-gray-30;
+
+    &.running {
+      color: $clr-yellow;
+    }
+  }
+
+  .note {
+    margin-top: $sz-unit;
+  }
+
+  .waiting {
+    margin: $sz-double auto;
+  }
+}

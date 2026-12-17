@@ -48,6 +48,10 @@ export class APIPaths {
 
   public static readonly api_componentVersions = "version-binary";
   public static readonly api_scan = "scan";
+  public static readonly api_scanfiles = "scan-files";
+  public static readonly api_scanfiledownload = "scan-files/download/";
+  public static readonly api_workspaceautomationtemplate = "workspace-automation-template";
+  public static readonly api_workspaceautomationtemplatedownload = "workspace-automation-template/download/";
   public static readonly api_images = "images";
   public static readonly api_file = "file";
   public static readonly api_imagedownload = "images/download/";

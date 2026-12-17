@@ -258,3 +258,41 @@
   flex-direction: column;
   gap: 8px;
 }
+
+.export-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 16px 0;
+
+  .export-progress-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: rgb(var(--clr-gray-30));
+
+    .export-progress-percent {
+      margin-left: auto;
+    }
+
+    .export-progress-message {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .export-progress-track {
+    height: 4px;
+    border-radius: 2px;
+    background: rgb(var(--clr-gray-70));
+    overflow: hidden;
+
+    .export-progress-fill {
+      height: 100%;
+      background: rgb(var(--clr-yellow));
+      transition: width 0.2s ease;
+    }
+  }
+}
