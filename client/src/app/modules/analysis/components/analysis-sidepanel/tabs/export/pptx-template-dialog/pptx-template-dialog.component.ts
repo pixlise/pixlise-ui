@@ -35,6 +35,7 @@ import {
   findTextMarkers,
   makeTextMarker,
   makeTextMarkerKey,
+  parseChartTag,
   PptxPreviewElement,
   PptxPreviewSlide,
   PptxSlot,
@@ -48,6 +49,8 @@ import {
   WorkspaceChartImageExporterService,
   WorkspaceChartOption,
 } from "src/app/modules/analysis/services/workspace-chart-image-exporter.service";
+import { getWidgetIconUrl } from "src/app/modules/pixlisecore/components/atoms/layout-preview-box/layout-preview-box.component";
+import { WIDGETS } from "src/app/modules/widget/models/widgets.model";
 import { TemplatePickerGroup, TemplatePickerOption } from "./template-picker/template-picker.component";
 
 export interface PptxTemplateDialogData {
@@ -326,6 +329,11 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
     }
     const chart = this._chartsByTag.get(tag);
     return chart ? chart.name : `${tag} (not in workspace)`;
+  }
+
+  getSelectionIconUrl(slot: PptxSlot): string {
+    const widgetType = parseChartTag(this.assignments.get(slot.id) || NO_CHART)?.widgetType;
+    return widgetType && widgetType in WIDGETS ? getWidgetIconUrl(widgetType) : "";
   }
 
   isUnmatchedSelection(slot: PptxSlot): boolean {

@@ -43,9 +43,19 @@
       min-width: 0;
     }
 
-    .name {
-      color: $clr-gray-10;
-      font-weight: bold;
+  .name {
+    color: $clr-gray-10;
+    font-weight: bold;
+  }
+
+  .clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+    .creator {
+      flex-shrink: 0;
     }
 
     .buttons {

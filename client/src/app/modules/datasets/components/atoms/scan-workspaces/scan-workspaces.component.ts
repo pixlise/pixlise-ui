@@ -1,14 +1,26 @@
 import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output, SimpleChanges } from "@angular/core";
 import { MatDialog } from "@angular/material/dialog";
-import { Subscription } from "rxjs";
+import { catchError, forkJoin, map, of, Subscription } from "rxjs";
 
 import { ScanItem } from "src/app/generated-protos/scan";
+import { ScreenConfiguration } from "src/app/generated-protos/screen-configuration";
+import { ScreenConfigurationListReq } from "src/app/generated-protos/screen-configuration-msgs";
 import { ScanWorkspaceAutomation, WorkspaceAutomationService } from "src/app/modules/analysis/services/workspace-automation.service";
-import { SnackbarService } from "src/app/modules/pixlisecore/pixlisecore.module";
+import { APIDataService, SnackbarService } from "src/app/modules/pixlisecore/pixlisecore.module";
 import { ConfirmDialogComponent } from "src/app/modules/pixlisecore/components/atoms/buttons/action-button/confirm-dialog/confirm-dialog.component";
+import { UserOptionsService } from "src/app/modules/settings/services/user-options.service";
 import { AutomationRunDetailsDialogComponent, AutomationRunDetailsDialogData } from "../automation-run-details-dialog/automation-run-details-dialog.component";
 
-// Lists the workspaces for a scan: the user's default workspace, plus any automated workspaces that apply to it
+function isOwnDefaultWorkspace(id: string, userId: string, scanId: string): boolean {
+  return !!userId && id === `${userId}-${scanId}`;
+}
+
+export type ScanWorkspaceSection = {
+  label: string;
+  workspaces: ScreenConfiguration[];
+  shared: boolean;
+};
+
 @Component({
   standalone: false,
   selector: "scan-workspaces",
@@ -24,12 +36,16 @@ export class ScanWorkspacesComponent implements OnChanges, OnDestroy {
   @Output() generate = new EventEmitter<string[]>();
 
   automations: ScanWorkspaceAutomation[] = [];
+  userCreated: ScreenConfiguration[] = [];
+  shared: ScreenConfiguration[] = [];
   loading: boolean = false;
 
   private _sub = new Subscription();
 
   constructor(
     private _automationService: WorkspaceAutomationService,
+    private _dataService: APIDataService,
+    private _userOptionsService: UserOptionsService,
     private _snackService: SnackbarService,
     private _dialog: MatDialog
   ) {}
@@ -44,28 +60,95 @@ export class ScanWorkspacesComponent implements OnChanges, OnDestroy {
     this._sub.unsubscribe();
   }
 
+  get workspaceSections(): ScanWorkspaceSection[] {
+    return [
+      { label: "User Created", workspaces: this.userCreated, shared: false },
+      { label: "Shared", workspaces: this.shared, shared: true },
+    ].filter(section => section.workspaces.length > 0);
+  }
+
   refresh(): void {
     this._sub.unsubscribe();
     this._sub = new Subscription();
     this.automations = [];
+    this.userCreated = [];
+    this.shared = [];
 
     if (!this.scan) {
       return;
     }
 
+    const scanId = this.scan.id;
     this.loading = true;
+
+    const automations$ = this._automationService.getAutomationsForScan(this.scan).pipe(
+      catchError(err => {
+        this._snackService.openError("Failed to list automated workspaces", err);
+        return of([] as ScanWorkspaceAutomation[]);
+      })
+    );
+    const workspaces$ = this._dataService.sendScreenConfigurationListRequest(ScreenConfigurationListReq.create({})).pipe(
+      map(resp => resp.screenConfigurations),
+      catchError(err => {
+        this._snackService.openError("Failed to list workspaces", err);
+        return of([] as ScreenConfiguration[]);
+      })
+    );
+
     this._sub.add(
-      this._automationService.getAutomationsForScan(this.scan).subscribe({
-        next: automations => {
+      forkJoin({ automations: automations$, workspaces: workspaces$ }).subscribe({
+        next: ({ automations, workspaces }) => {
+          if (this.scan?.id !== scanId) {
+            return;
+          }
           this.automations = automations;
+          this.splitWorkspaces(workspaces, automations);
           this.loading = false;
         },
-        error: err => {
+        error: () => {
           this.loading = false;
-          this._snackService.openError("Failed to list automated workspaces", err);
         },
       })
     );
+  }
+
+  private splitWorkspaces(workspaces: ScreenConfiguration[], automations: ScanWorkspaceAutomation[]): void {
+    const scanId = this.scan?.id;
+    if (!scanId) {
+      return;
+    }
+
+    const myId = this._userOptionsService.userDetails.info?.id || "";
+    const automatedIds = new Set(automations.map(item => item.run?.workspaceId).filter((id): id is string => !!id));
+
+    const byParent = new Map<string, ScreenConfiguration[]>();
+    workspaces.forEach(workspace => {
+      const parentId = workspace.snapshotParentId || workspace.id;
+      const group = byParent.get(parentId) || [];
+      group.push(workspace);
+      byParent.set(parentId, group);
+    });
+
+    const matching: ScreenConfiguration[] = [];
+    byParent.forEach((group, parentId) => {
+      const parent = group.find(workspace => workspace.id === parentId);
+      const chosen =
+        parent ||
+        group.slice().sort((a, b) => (b.owner?.createdUnixSec || b.modifiedUnixSec) - (a.owner?.createdUnixSec || a.modifiedUnixSec))[0];
+
+      if (!chosen?.name || isOwnDefaultWorkspace(chosen.id, myId, scanId) || automatedIds.has(chosen.id)) {
+        return;
+      }
+      if (!chosen.scanConfigurations?.[scanId]) {
+        return;
+      }
+      matching.push(chosen);
+    });
+
+    matching.sort((a, b) => (a.name || "").localeCompare(b.name || "", undefined, { sensitivity: "base" }));
+
+    this.userCreated = matching.filter(workspace => !!myId && workspace.owner?.creatorUser?.id === myId);
+    this.shared = matching.filter(workspace => !myId || workspace.owner?.creatorUser?.id !== myId);
   }
 
   get pendingIds(): string[] {

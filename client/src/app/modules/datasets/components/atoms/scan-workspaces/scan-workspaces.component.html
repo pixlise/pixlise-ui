@@ -11,6 +11,30 @@
   <wait-spinner class="waiting"></wait-spinner>
   }
 
+  @for (section of workspaceSections; track section.label) {
+  <div class="section-label">
+    <span>{{ section.label }}</span>
+  </div>
+  @for (workspace of section.workspaces; track workspace.id) {
+  <div class="workspace-item">
+    @if (section.shared) {
+    <user-icon
+      class="creator"
+      [userId]="workspace.owner?.creatorUser?.id || ''"
+      [defaultToCurrentUser]="false"
+      size="32px"></user-icon>
+    }
+    <div class="info">
+      <div class="name clip" [title]="workspace.name">{{ workspace.name }}</div>
+      @if (workspace.description) {
+      <div class="detail clip" [title]="workspace.description">{{ workspace.description }}</div>
+      }
+    </div>
+    <push-button buttonStyle="outline" (onClick)="openWorkspace.emit(workspace.id)">Open</push-button>
+  </div>
+  }
+  }
+
   @if (automations.length > 0) {
   <div class="section-label">
     <span>Automated Workspaces</span>

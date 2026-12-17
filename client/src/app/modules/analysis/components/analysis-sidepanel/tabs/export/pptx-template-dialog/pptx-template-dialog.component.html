@@ -30,6 +30,7 @@ POSSIBILITY OF SUCH DAMAGE.
 -->
 
 <ng-template #chartSelect let-slot="slot">
+  <img *ngIf="getSelectionIconUrl(slot) as iconUrl" class="chart-icon" [src]="iconUrl" alt="" />
   <template-picker
     triggerStyle="box"
     searchPlaceholder="Search charts, tabs, identifiers..."
@@ -55,7 +56,7 @@ POSSIBILITY OF SUCH DAMAGE.
   <div *ngIf="loading" class="status"><wait-spinner></wait-spinner><span>Reading template...</span></div>
   <div *ngIf="errorMessage" class="status error">{{ errorMessage }}</div>
 
-  <ng-container *ngIf="!loading && currentSlide">
+  <div *ngIf="!loading && currentSlide" class="dialog-body">
     <div #previewContainer class="preview-container">
       <div class="slide-frame" [style.width.px]="previewWidth" [style.height.px]="previewHeight">
         <div class="slide" [ngStyle]="currentSlide.style">
@@ -173,7 +174,7 @@ POSSIBILITY OF SUCH DAMAGE.
       </div>
       <div *ngIf="textFieldRows.length === 0" class="chart-row empty">No text fields in this template</div>
     </div>
-  </ng-container>
+  </div>
 
   <div class="gap-separated-horizontal-elements button-container">
     <push-button buttonStyle="outline" [disabled]="loading || !template" (onClick)="onDownloadTemplate()">Download Template</push-button>

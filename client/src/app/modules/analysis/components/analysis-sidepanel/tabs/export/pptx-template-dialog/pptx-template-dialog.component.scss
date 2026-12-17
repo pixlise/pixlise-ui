@@ -80,6 +80,22 @@
     }
   }
 
+  // Scrolls when it can't all fit, so the header and buttons are always visible
+  .dialog-body {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    // The preview is sized to the available width, so don't let a scrollbar appearing change it
+    scrollbar-gutter: stable;
+
+    > :not(.charts) {
+      flex-shrink: 0;
+    }
+  }
+
   .preview-container {
     display: flex;
     justify-content: center;
@@ -142,7 +158,27 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    flex-direction: column;
+    gap: 4px;
     padding: 4px;
+    container-type: size;
+
+    .chart-icon {
+      flex: 0 1 48px;
+      min-height: 0;
+      max-width: 60%;
+    }
+
+    template-picker {
+      flex-shrink: 0;
+    }
+
+    // Too short to fit a legible icon as well as the dropdown
+    @container (max-height: 56px) {
+      .chart-icon {
+        display: none;
+      }
+    }
 
     &.tag-slot {
       border: 2px dashed rgb(var(--clr-yellow));
@@ -155,8 +191,8 @@
     }
 
     &.picture-slot {
-      align-items: flex-start;
-      justify-content: flex-end;
+      align-items: flex-end;
+      justify-content: flex-start;
 
       &.converted {
         align-items: center;
@@ -306,7 +342,7 @@
     }
   }
 
-  // Shrinks before the dialog would need to scroll
+  // Shrinks before the dialog body needs to scroll
   .charts {
     flex: 0 1 200px;
     min-height: 80px;
