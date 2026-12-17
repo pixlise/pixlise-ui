@@ -1,0 +1,26 @@
+<div class="dlg-border-with-backdrop automation-prompt-dlg">
+  <h1>Generate Automated Workspaces?</h1>
+  <p class="intro">
+    {{ data.scanName }} hasn't had {{ data.automations.length === 1 ? "this automated workspace" : "these automated workspaces" }} generated yet.
+    Once generated, they're shared with everyone who can see the scan.
+  </p>
+
+  <div class="automations">
+    <div *ngFor="let automation of data.automations" class="automation">
+      <mat-checkbox [checked]="selected.has(automation.id)" (change)="onToggle(automation.id)">
+        <span class="name">{{ automation.name }}</span>
+      </mat-checkbox>
+      <div class="detail">{{ getProducts(automation) }}</div>
+    </div>
+  </div>
+
+  <p class="warning">
+    Generating runs every expression in the workspace and renders every chart in your browser. This can take 15+ minutes; keep this tab
+    open until it finishes.
+  </p>
+
+  <div class="gap-separated-horizontal-elements button-container">
+    <push-button buttonStyle="outline" (onClick)="onSkip()">Not Now, Just Open</push-button>
+    <push-button buttonStyle="yellow" [disabled]="selected.size === 0" (onClick)="onGenerate()">Generate</push-button>
+  </div>
+</div>

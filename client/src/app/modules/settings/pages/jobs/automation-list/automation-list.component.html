@@ -1,0 +1,32 @@
+<div class="job-list-section upper-section">
+    <div class="section-header">
+        <h3>Automations</h3>
+        <div class="controls">
+            <push-button buttonStyle="outline" (onClick)="onAddAutomation()">Add Automation</push-button>
+        </div>
+    </div>
+    @if (loading) {
+        <wait-spinner class="waiting"></wait-spinner>
+    }
+    <div class="job-list">
+        @if (!loading && listed.length === 0) {
+            <div class="empty">No automations configured</div>
+        }
+        <div
+            *ngFor="let automation of listed"
+            class="scheduled-job-item clickable"
+            [ngClass]="{'selected': selectedAutomationId == automation.id, 'draft': !automation.id}"
+            (click)="onClickAutomation(automation)">
+            <div class="scheduled-job-item-data">
+                <div class="name">
+                    <span>{{automation.name}}</span>
+                    <div class="sched-type" [class.disabled]="!automation.enabled">{{!automation.id ? "Not saved" : automation.enabled ? getProductsLabel(automation) : "Disabled"}}</div>
+                </div>
+                <div class="description">{{getInstrumentLabel(automation)}}</div>
+                @if (automation.description) {
+                    <div class="description">{{automation.description}}</div>
+                }
+            </div>
+        </div>
+    </div>
+</div>

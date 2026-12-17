@@ -1,0 +1,38 @@
+@import "variables.scss";
+
+:host {
+  display: flex;
+}
+
+.status-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  color: $clr-gray-50;
+
+  &.complete {
+    color: $clr-green;
+  }
+
+  &.warn,
+  &.running {
+    color: $clr-yellow;
+  }
+
+  &.error {
+    color: $clr-orange;
+  }
+
+  &.running {
+    animation: status-spin 2s linear infinite;
+  }
+}
+
+@keyframes status-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
+}

@@ -1,0 +1,82 @@
+@import "variables.scss";
+
+.run-details-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: $sz-unit;
+  width: 640px;
+  max-width: 90vw;
+
+  .title {
+    display: flex;
+    align-items: center;
+    gap: $sz-unit;
+
+    h1 {
+      color: white;
+      margin: 0;
+    }
+  }
+
+  .fields {
+    border-spacing: 0 4px;
+    font-size: 13px;
+
+    td:first-child {
+      width: 80px;
+      color: $clr-gray-30;
+    }
+
+    td {
+      color: $clr-gray-10;
+    }
+
+    .status.complete {
+      color: $clr-green;
+    }
+
+    .status.warn,
+    .status.running {
+      color: $clr-yellow;
+    }
+
+    .status.error {
+      color: $clr-orange;
+    }
+  }
+
+  .messages-label {
+    color: $clr-gray-30;
+    font-size: 12px;
+    font-weight: bold;
+    text-transform: uppercase;
+  }
+
+  .messages {
+    display: flex;
+    flex-direction: column;
+    gap: $sz-half;
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: $sz-unit;
+    background-color: $clr-gray-90;
+    border-radius: $sz-half;
+
+    .message {
+      font-size: 12px;
+      color: $clr-gray-10;
+      word-break: break-word;
+      padding-left: $sz-unit;
+      border-left: 2px solid $clr-yellow;
+
+      &.error {
+        border-left-color: $clr-orange;
+      }
+    }
+  }
+
+  .button-container {
+    display: flex;
+    justify-content: flex-end;
+  }
+}

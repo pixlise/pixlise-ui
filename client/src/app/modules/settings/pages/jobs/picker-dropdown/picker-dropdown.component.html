@@ -1,0 +1,44 @@
+<ng-template #panel>
+  <div class="picker-dropdown-panel">
+    <div class="search-container">
+      <input maxlength="100" type="text" [placeholder]="searchPlaceholder" [(ngModel)]="search" (keydown.enter)="onEnter()" />
+      @if (hasSortValues) {
+        <span class="sort" [title]="sortByName ? 'Sorted by name' : 'Sorted by most recently modified'" (click)="sortByName = !sortByName">{{ sortByName ? "A-Z" : "Recent" }}</span>
+      }
+    </div>
+    <div class="sections">
+      @for (section of sections; track section.name) {
+        @if (section.name) {
+          <h3>{{ section.name }}</h3>
+        }
+        @for (item of section.items; track item.id) {
+          <div class="item" [class.selected]="isSelected(item)" [matTooltip]="item.tooltip || ''" matTooltipPosition="right" (click)="onSelect(item)">
+            @if (multiple) {
+              <two-state-icon-button
+                activeIcon="assets/button-icons/check-on.svg"
+                inactiveIcon="assets/button-icons/check-off.svg"
+                [active]="isSelected(item)"></two-state-icon-button>
+            }
+            <div class="item-text">
+              <div class="item-label">{{ item.label }}</div>
+              @if (item.detail) {
+                <div class="item-detail">{{ item.detail }}</div>
+              }
+            </div>
+          </div>
+        }
+      } @empty {
+        <div class="empty">No matches</div>
+      }
+    </div>
+  </div>
+</ng-template>
+
+<widget-settings-menu [settingsDialog]="panel" [startRight]="false">
+  <div class="dropdown-button" [matTooltip]="buttonTooltip" (click)="onOpen()">
+    <span class="label" [class.placeholder]="selectedIds.length === 0">{{ buttonLabel }}</span>
+    <svg viewBox="0 0 24 24" width="24px" height="24px" focusable="false" aria-hidden="true">
+      <path d="M7 10l5 5 5-5z"></path>
+    </svg>
+  </div>
+</widget-settings-menu>

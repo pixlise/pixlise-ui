@@ -297,6 +297,8 @@ export class EnvConfigurationInitService {
                   APIPaths.getWithHost(APIPaths.api_scan),
                   APIPaths.getWithHost(APIPaths.api_scanfiles),
                   APIPaths.getWithHost(APIPaths.api_scanfiles + "/*"),
+                  APIPaths.getWithHost(APIPaths.api_workspaceautomationtemplate),
+                  APIPaths.getWithHost(APIPaths.api_workspaceautomationtemplate + "/*"),
                   APIPaths.getWithHost(APIPaths.api_images),
                   APIPaths.getWithHost(APIPaths.api_images + "/*"),
                   APIPaths.getWithHost(APIPaths.api_memoise),

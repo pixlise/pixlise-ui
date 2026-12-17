@@ -45,6 +45,7 @@ const PPTX_MIME_TYPE = "application/vnd.openxmlformats-officedocument.presentati
 export const NO_REPLACE_MARKER = "pixlise:no-replace";
 
 const TAG_REGEX = /^(\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)-(\d+)$/i;
+const TEXT_MARKER_SOURCE = String.raw`(?:(?<![\w-])(\d+(?:-[a-z0-9]+(?:-[a-z0-9]+)*-\d+)?))?\[([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\]`;
 const SLIDE_PATH_REGEX = /^ppt\/slides\/slide(\d+)\.xml$/;
 
 export const EMU_PER_PIXEL = 9525; // 96 DPI
@@ -65,6 +66,14 @@ export type PptxPlaceholder = PptxChartTag & {
   y: number;
   width: number;
   height: number;
+};
+
+export type PptxTextMarker = {
+  id: string;
+  key: string;
+  tag: string | null;
+  field: string;
+  slideNumber: number;
 };
 
 export type PptxChartImage = {
@@ -89,6 +98,7 @@ export type PptxPreviewParagraph = {
   italic: boolean;
   align: "left" | "center" | "right" | "justify";
   fontFamily: string;
+  segments: { text: string; markerId: string }[];
 };
 
 // Everything in EMU, absolute slide coordinates
@@ -132,7 +142,10 @@ type ParsedSlide = {
   relsPath: string;
   rels: Document;
   slotElements: Map<string, Element>;
+  paragraphIndex: Map<Element, number>;
 };
+
+type MarkerLocation = { tag: string | null; field: string; paragraph: number; occurrence: number };
 
 export function parseChartTag(text: string): PptxChartTag | null {
   const tag = text.replace(/\s+/g, "");
@@ -148,6 +161,22 @@ export function parseChartTag(text: string): PptxChartTag | null {
   };
 }
 
+export function makeTextMarkerKey(tag: string | null | undefined, field: string): string {
+  return `${(tag || "").toLowerCase()}[${field.toLowerCase()}]`;
+}
+
+export function findTextMarkers(text: string): { tag: string | null; field: string }[] {
+  return Array.from(text.matchAll(new RegExp(TEXT_MARKER_SOURCE, "gi"))).map(match => ({ tag: match[1]?.toLowerCase() || null, field: match[2] }));
+}
+
+export function makeTextMarker(tag: string | null | undefined, field: string): string {
+  return `${tag || ""}[${field}]`;
+}
+
+function makeMarkerId(slidePath: string, paragraph: number, occurrence: number): string {
+  return `${slidePath}#p${paragraph}-${occurrence}`;
+}
+
 export async function getPNGSize(png: Blob): Promise<{ width: number; height: number }> {
   const header = new DataView(await png.slice(0, 24).arrayBuffer());
   return { width: header.getUint32(16), height: header.getUint32(20) };
@@ -157,6 +186,7 @@ export class PptxTemplate {
   private _slides: ParsedSlide[] = [];
   private _slots: PptxSlot[] = [];
   private _placeholders: PptxPlaceholder[] = [];
+  private _textMarkers: PptxTextMarker[] = [];
   private _objectUrls: string[] = [];
   private _xmlCache = new Map<string, Document | null>();
 
@@ -198,17 +228,21 @@ export class PptxTemplate {
     return this._slots;
   }
 
+  get textMarkers(): PptxTextMarker[] {
+    return this._textMarkers;
+  }
+
   dispose(): void {
     this._objectUrls.forEach(url => URL.revokeObjectURL(url));
     this._objectUrls = [];
   }
 
-  async fill(images: Map<string, PptxChartImage>): Promise<Blob> {
+  async fill(images: Map<string, PptxChartImage>, textValues: Map<string, string> = new Map()): Promise<Blob> {
     let mediaCounter = 0;
     let usedPng = false;
 
     for (const slide of this._slides) {
-      let changed = false;
+      let changed = replaceTextMarkers(slide.doc, marker => textValues.get(makeTextMarkerKey(marker.tag, marker.field)) ?? null);
 
       for (const placeholder of this._placeholders.filter(p => p.slideNumber === slide.number)) {
         const image = images.get(placeholder.tag);
@@ -245,11 +279,14 @@ export class PptxTemplate {
     return this.generate();
   }
 
-  async buildEditedTemplate(assignments: Map<string, string | null>): Promise<Blob> {
+  async buildEditedTemplate(assignments: Map<string, string | null>, markerAssignments: Map<string, string> = new Map()): Promise<Blob> {
     const copy = await PptxTemplate.load(this._original);
 
     for (const slide of copy._slides) {
-      let changed = false;
+      let changed = replaceTextMarkers(
+        slide.doc,
+        marker => markerAssignments.get(makeMarkerId(slide.path, marker.paragraph, marker.occurrence)) ?? null
+      );
 
       for (const [slotId, element] of slide.slotElements) {
         if (!assignments.has(slotId)) {
@@ -315,7 +352,7 @@ export class PptxTemplate {
 
       const relsPath = relsPathFor(path);
       const rels = (await this.readXML(relsPath)) || createEmptyRels();
-      const slide: ParsedSlide = { path, number: i + 1, doc, relsPath, rels, slotElements: new Map() };
+      const slide: ParsedSlide = { path, number: i + 1, doc, relsPath, rels, slotElements: new Map(), paragraphIndex: new Map() };
 
       for (const element of Array.from(doc.getElementsByTagNameNS(NS_P, "sp"))) {
         const tag = parseChartTag(getShapeText(element));
@@ -336,6 +373,18 @@ export class PptxTemplate {
           this._placeholders.push({ ...tag, slotId: id, slideNumber: slide.number, ...bounds });
         }
       }
+
+      Array.from(doc.getElementsByTagNameNS(NS_A, "p")).forEach((p, paragraph) => {
+        slide.paragraphIndex.set(p, paragraph);
+        findTextMarkers(getParagraphText(p)).forEach((marker, occurrence) => {
+          this._textMarkers.push({
+            ...marker,
+            id: makeMarkerId(path, paragraph, occurrence),
+            key: makeTextMarkerKey(marker.tag, marker.field),
+            slideNumber: slide.number,
+          });
+        });
+      });
 
       for (const element of Array.from(doc.getElementsByTagNameNS(NS_P, "pic"))) {
         if (!getShapeBounds(element)) {
@@ -470,7 +519,7 @@ export class PptxTemplate {
       if (!bg) {
         continue;
       }
-      const fill = await this.resolveFill(bg.firstElementChild, theme, source.path, true);
+      const fill = await this.resolveFill(childNS(bg, NS_P, "bgPr") || bg, theme, source.path, true);
       if (fill) {
         preview.background = fill.color || preview.background;
         preview.backgroundImageUrl = fill.imageUrl;
@@ -538,8 +587,11 @@ export class PptxTemplate {
         }
       } else if (child.localName === "graphicFrame") {
         const bounds = getFrameBounds(child);
-        if (bounds) {
-          preview.elements.push({ ...emptyElement(), ...transform(bounds), fill: "rgba(128, 128, 128, 0.25)", label: "Table / chart" });
+        const table = child.getElementsByTagNameNS(NS_A, "tbl")[0];
+        if (bounds && table) {
+          preview.elements.push(...(await this.buildTablePreview(table, bounds, transform, partPath, theme, slide)));
+        } else if (bounds) {
+          preview.elements.push({ ...emptyElement(), ...transform(bounds), fill: "rgba(128, 128, 128, 0.25)", label: "Chart" });
         }
       }
     }
@@ -580,6 +632,62 @@ export class PptxTemplate {
     return isEmpty ? null : element;
   }
 
+  private async buildTablePreview(
+    table: Element,
+    bounds: Bounds,
+    transform: Transform,
+    partPath: string,
+    theme: SlideTheme,
+    slide: ParsedSlide | null
+  ): Promise<PptxPreviewElement[]> {
+    const grid = childNS(table, NS_A, "tblGrid");
+    const colWidths = Array.from(grid?.children || []).map(col => parseInt(col.getAttribute("w") || "0", 10));
+    const rows = Array.from(table.children).filter(row => row.namespaceURI === NS_A && row.localName === "tr");
+    const rowHeights = rows.map(row => parseInt(row.getAttribute("h") || "0", 10));
+    const sum = (values: number[]) => values.reduce((total, v) => total + v, 0);
+    const defaults = { sizePt: 18, color: theme.colors.get(theme.clrMap.get("tx1") || "dk1") || "#000000", bold: "0", align: "l" };
+
+    const elements: PptxPreviewElement[] = [];
+    for (let r = 0; r < rows.length; r++) {
+      const cells = Array.from(rows[r].children).filter(cell => cell.namespaceURI === NS_A && cell.localName === "tc");
+      for (let c = 0; c < cells.length && c < colWidths.length; c++) {
+        const cell = cells[c];
+        if (cell.getAttribute("hMerge") === "1" || cell.getAttribute("vMerge") === "1") {
+          continue;
+        }
+        const colSpan = parseInt(cell.getAttribute("gridSpan") || "1", 10);
+        const rowSpan = parseInt(cell.getAttribute("rowSpan") || "1", 10);
+        const cellBounds = {
+          x: bounds.x + sum(colWidths.slice(0, c)),
+          y: bounds.y + sum(rowHeights.slice(0, r)),
+          width: sum(colWidths.slice(c, c + colSpan)),
+          height: sum(rowHeights.slice(r, r + rowSpan)),
+        };
+        const element: PptxPreviewElement = { ...emptyElement(), ...transform(cellBounds) };
+
+        const tcPr = childNS(cell, NS_A, "tcPr");
+        const fill = await this.resolveFill(tcPr, theme, partPath, false);
+        if (fill) {
+          element.fill = fill.color;
+          element.imageUrl = fill.imageUrl;
+        }
+        const anchor = tcPr?.getAttribute("anchor") || "t";
+        element.verticalAlign = anchor === "ctr" ? "middle" : anchor === "b" ? "bottom" : "top";
+        const margin = (name: string, fallback: number) => parseInt(tcPr?.getAttribute(name) || String(fallback), 10);
+        element.padding = { left: margin("marL", 91440), right: margin("marR", 91440), top: margin("marT", 45720), bottom: margin("marB", 45720) };
+
+        const txBody = childNS(cell, NS_A, "txBody");
+        if (txBody) {
+          this.addPreviewParagraphs(txBody, element, defaults, null, theme.minorFont, theme, slide);
+        }
+        if (element.fill || element.imageUrl || element.paragraphs.length > 0) {
+          elements.push(element);
+        }
+      }
+    }
+    return elements;
+  }
+
   private addPreviewText(shape: Element, inherited: Element[], element: PptxPreviewElement, theme: SlideTheme, slide: ParsedSlide | null): void {
     const txBody = childNS(shape, NS_P, "txBody");
     if (!txBody) {
@@ -600,7 +708,18 @@ export class PptxTemplate {
     const isTitle = ph?.type === "title" || ph?.type === "ctrTitle";
     const defaults = this.getTextDefaults(shape, inherited, theme, slide, ph?.type || null);
     const fontColor = resolveColor(childNS(childNS(shape, NS_P, "style"), NS_A, "fontRef"), theme);
+    this.addPreviewParagraphs(txBody, element, defaults, fontColor, isTitle ? theme.majorFont : theme.minorFont, theme, slide);
+  }
 
+  private addPreviewParagraphs(
+    txBody: Element,
+    element: PptxPreviewElement,
+    defaults: { sizePt: number; color: string; bold: string; align: string },
+    fontColor: string | null,
+    font: string,
+    theme: SlideTheme,
+    slide: ParsedSlide | null
+  ): void {
     for (const p of Array.from(txBody.getElementsByTagNameNS(NS_A, "p"))) {
       let text = "";
       let runProps: Element | null = null;
@@ -626,7 +745,8 @@ export class PptxTemplate {
         bold: (props?.getAttribute("b") || defaults.bold) === "1",
         italic: props?.getAttribute("i") === "1",
         align: algn === "ctr" ? "center" : algn === "r" ? "right" : algn === "just" ? "justify" : "left",
-        fontFamily: (isTitle ? theme.majorFont : theme.minorFont) || "sans-serif",
+        fontFamily: font || "sans-serif",
+        segments: splitMarkerSegments(text, slide && p.ownerDocument === slide.doc ? slide.path : "", slide?.paragraphIndex.get(p)),
       });
     }
   }
@@ -861,6 +981,93 @@ function getShapeText(shape: Element): string {
   return Array.from(txBody.getElementsByTagNameNS(NS_A, "t"))
     .map(t => t.textContent || "")
     .join("");
+}
+
+function getParagraphRuns(p: Element): Element[] {
+  return Array.from(p.children).filter(child => child.namespaceURI === NS_A && child.localName === "r");
+}
+
+function getParagraphText(p: Element): string {
+  return getParagraphRuns(p)
+    .map(run => childNS(run, NS_A, "t")?.textContent || "")
+    .join("");
+}
+
+function replaceTextMarkers(doc: Document, getValue: (marker: MarkerLocation) => string | null): boolean {
+  let changed = false;
+  Array.from(doc.getElementsByTagNameNS(NS_A, "p")).forEach((p, paragraph) => {
+    let occurrence = 0;
+    const replace = (text: string) =>
+      text.replace(
+        new RegExp(TEXT_MARKER_SOURCE, "gi"),
+        (marker, tag, field) => getValue({ tag: tag?.toLowerCase() || null, field, paragraph, occurrence: occurrence++ }) ?? marker
+      );
+
+    const joined = getParagraphText(p);
+    if (replace(joined) === joined) {
+      return;
+    }
+
+    occurrence = 0;
+    joinSplitMarkers(p);
+    for (const run of getParagraphRuns(p)) {
+      const t = childNS(run, NS_A, "t");
+      if (t?.textContent) {
+        t.textContent = replace(t.textContent);
+      }
+    }
+    changed = true;
+  });
+  return changed;
+}
+
+function splitMarkerSegments(text: string, slidePath: string, paragraph: number | undefined): { text: string; markerId: string }[] {
+  const segments: { text: string; markerId: string }[] = [];
+  let last = 0;
+  let occurrence = 0;
+  for (const match of text.matchAll(new RegExp(TEXT_MARKER_SOURCE, "gi"))) {
+    if (match.index! > last) {
+      segments.push({ text: text.substring(last, match.index!), markerId: "" });
+    }
+    const markerId = slidePath && paragraph !== undefined ? makeMarkerId(slidePath, paragraph, occurrence) : "";
+    segments.push({ text: match[0], markerId });
+    occurrence++;
+    last = match.index! + match[0].length;
+  }
+  if (last < text.length) {
+    segments.push({ text: text.substring(last), markerId: "" });
+  }
+  return segments;
+}
+
+function joinSplitMarkers(p: Element): void {
+  const texts = getParagraphRuns(p)
+    .map(run => childNS(run, NS_A, "t"))
+    .filter((t): t is Element => !!t);
+  const starts: number[] = [];
+  let length = 0;
+  for (const t of texts) {
+    starts.push(length);
+    length += (t.textContent || "").length;
+  }
+  const runAt = (offset: number) => starts.findIndex((start, i) => offset >= start && (i === starts.length - 1 || offset < starts[i + 1]));
+
+  const joined = texts.map(t => t.textContent || "").join("");
+  // owner[i] is the run that run i's text has been moved into
+  const owner = texts.map((_, i) => i);
+  for (const match of joined.matchAll(new RegExp(TEXT_MARKER_SOURCE, "gi"))) {
+    const start = runAt(match.index!);
+    const last = runAt(match.index! + match[0].length - 1);
+    const target = owner[start];
+    for (let i = start + 1; i <= last; i++) {
+      if (owner[i] === i) {
+        texts[target].textContent = (texts[target].textContent || "") + (texts[i].textContent || "");
+        texts[i].textContent = "";
+        owner[i] = target;
+      }
+    }
+  }
+  owner.forEach((target, i) => target !== i && texts[i].parentElement?.remove());
 }
 
 function readXfrmBounds(xfrm: Element | null): Bounds | null {

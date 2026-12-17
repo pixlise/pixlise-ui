@@ -107,7 +107,38 @@
       <span class="empty-title">No files attached to this scan</span>
       <span *ngIf="canEdit">Drag and drop files here, or use Add Files.</span>
     </div>
-    <div *ngIf="!loading && files.length > 0 && filteredFiles.length <= 0" class="status">No files match your search or filters</div>
+    <div *ngIf="!loading && files.length > 0 && filteredFiles.length <= 0 && folders.length <= 0" class="status">No files match your search or filters</div>
+
+    <div *ngIf="currentFolder && !isSearching" class="folder-path">
+      <mat-icon class="back-btn" title="Back to all files" (click)="onOpenFolder('')">arrow_back</mat-icon>
+      <span class="folder-root" (click)="onOpenFolder('')">Files</span>
+      <span>/</span>
+      <span class="folder-current" [title]="currentFolder">{{ currentFolder }}</span>
+    </div>
+
+    <div *ngFor="let folder of folders" class="file-row folder-row" (click)="onOpenFolder(folder.name)">
+      <div class="file-type folder">
+        <mat-icon>folder</mat-icon>
+        <span class="file-size">{{ getSizeText(folder.sizeBytes) }}</span>
+      </div>
+      <div class="file-info">
+        <span class="file-name" [title]="folder.name">{{ folder.name }}</span>
+        <span class="file-meta">
+          <span>{{ folder.fileCount }} {{ folder.fileCount === 1 ? "file" : "files" }}</span>
+          <span class="file-date">{{ folder.latestUnixSec * 1000 | date: "d MMM y" }}</span>
+        </span>
+      </div>
+      <div class="file-actions" (click)="$event.stopPropagation()">
+        <wait-spinner *ngIf="downloadingIds.has(folderKey(folder.name))" class="downloading"></wait-spinner>
+        <mat-icon class="file-action menu-trigger always" title="Folder actions" [matMenuTriggerFor]="folderMenu">more_vert</mat-icon>
+        <mat-menu #folderMenu="matMenu" class="scan-files-menu">
+          <button mat-menu-item [disabled]="downloadingIds.has(folderKey(folder.name))" (click)="onDownloadFolder(folder.name)">
+            <mat-icon>download</mat-icon><span>Download</span>
+          </button>
+          <button *ngIf="canEdit" mat-menu-item (click)="onDeleteFolder(folder)"><mat-icon>delete</mat-icon><span>Delete</span></button>
+        </mat-menu>
+      </div>
+    </div>
 
     <div
       *ngFor="let file of filteredFiles; trackBy: trackFile"
@@ -125,6 +156,7 @@
           <user-icon class="file-author-icon" [userId]="file.creatorUserId" [defaultToCurrentUser]="false" size="16px"></user-icon>
           <span class="file-author" [title]="file.creator?.name || ''">{{ file.creator?.name || "Unknown" }}</span>
           <span class="file-date">{{ file.createdUnixSec * 1000 | date: "d MMM y" }}</span>
+          <span *ngIf="isSearching && file.folder" class="file-folder" [title]="file.folder"><mat-icon>folder</mat-icon>{{ file.folder }}</span>
         </span>
         <span *ngIf="file.description" class="file-description" [title]="file.description">{{ file.description }}</span>
       </div>
@@ -184,6 +216,15 @@
   <div class="files-footer">
     <push-button *ngIf="canEdit" class="add-files-btn" buttonStyle="yellow" title="Attach files to this scan" (onClick)="fileInput.click()">
       <span class="add-files-label"><mat-icon>add</mat-icon>Add Files</span>
+    </push-button>
+    <push-button
+      *ngIf="files.length > 0"
+      class="add-files-btn"
+      buttonStyle="outline"
+      title="Download all files as a .zip"
+      [disabled]="downloadingIds.has(allFilesKey)"
+      (onClick)="onDownloadAll()">
+      <span class="add-files-label"><mat-icon>download</mat-icon>{{ downloadingIds.has(allFilesKey) ? "Zipping..." : "Download All" }}</span>
     </push-button>
     <input #fileInput class="file-input" type="file" multiple (change)="onFilesChosen($event)" />
     <span class="file-count">{{ fileCountText }}</span>

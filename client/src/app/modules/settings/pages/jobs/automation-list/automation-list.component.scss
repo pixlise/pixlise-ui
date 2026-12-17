@@ -1,0 +1,17 @@
+@import "variables.scss";
+
+.explanation {
+    padding: 0 $sz-unit $sz-unit;
+    color: $clr-gray-30;
+    font-size: 12px;
+}
+
+.empty {
+    padding: $sz-double;
+    color: $clr-gray-30;
+    text-align: center;
+}
+
+.sched-type.disabled {
+    color: $clr-gray-50 !important;
+}

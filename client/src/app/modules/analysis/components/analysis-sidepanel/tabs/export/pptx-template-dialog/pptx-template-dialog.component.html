@@ -30,21 +30,16 @@ POSSIBILITY OF SUCH DAMAGE.
 -->
 
 <ng-template #chartSelect let-slot="slot">
-  <mat-select
-    class="chart-select"
-    panelClass="pptx-chart-select-panel"
-    [value]="assignments.get(slot.id)"
-    [class.unmatched]="isUnmatchedSelection(slot)"
-    (selectionChange)="onAssign(slot, $event.value)">
-    <mat-select-trigger>{{ getSelectionLabel(slot) }}</mat-select-trigger>
-    <mat-option [value]="NO_CHART">{{ slot.kind === "picture" ? "Keep Image" : "Don't Replace" }}</mat-option>
-    <mat-option *ngIf="isMissingTag(slot)" [value]="slot.originalTag">{{ slot.originalTag }} (not in workspace)</mat-option>
-    <mat-optgroup *ngFor="let group of chartGroups" [label]="'Tab ' + group.tabIndex + ': ' + group.tabName">
-      <mat-option *ngFor="let chart of group.charts" [value]="chart.tag">
-        {{ chart.name }} <span class="chart-tag">{{ chart.tag }}</span>
-      </mat-option>
-    </mat-optgroup>
-  </mat-select>
+  <template-picker
+    triggerStyle="box"
+    searchPlaceholder="Search charts, tabs, identifiers..."
+    [value]="assignments.get(slot.id) || ''"
+    [displayLabel]="getSelectionLabel(slot)"
+    [invalid]="isUnmatchedSelection(slot)"
+    [pinnedOptions]="getPinnedChartOptions(slot)"
+    [groups]="chartPickerGroups"
+    [getPreview]="getChartPreview"
+    (valueChange)="onAssign(slot, $event)"></template-picker>
 </ng-template>
 
 <div class="dlg-border-with-backdrop pptx-template-dlg">
@@ -68,7 +63,23 @@ POSSIBILITY OF SUCH DAMAGE.
             <img *ngIf="element.imageUrl" class="element-image" [src]="element.imageUrl" alt="" />
             <span *ngIf="element.label" class="element-label">{{ element.label }}</span>
             <div *ngIf="element.paragraphs.length > 0" class="element-text" [ngStyle]="element.textStyle">
-              <div *ngFor="let p of element.paragraphs" class="paragraph" [ngStyle]="p.style">{{ p.text }}</div>
+              <div *ngFor="let p of element.paragraphs" class="paragraph" [ngStyle]="p.style"
+                ><ng-container *ngFor="let segment of p.segments"
+                  ><ng-container *ngIf="segment.markerId; else plainText"
+                    ><template-picker
+                      searchPlaceholder="Search fields, charts, values..."
+                      [defaultExpandedGroupIds]="['workspace']"
+                      [value]="markerAssignments.get(segment.markerId) || ''"
+                      [displayLabel]="getTextFieldLabel(markerAssignments.get(segment.markerId) || '')"
+                      [invalid]="!!getFieldValue(markerAssignments.get(segment.markerId) || '')?.problem"
+                      [groups]="textFieldGroups"
+                      [getPreview]="getFieldPreview"
+                      (valueChange)="onAssignTextField(segment.markerId, $event)"
+                      (groupsShown)="onFieldGroupsShown($event)"></template-picker
+                  ></ng-container
+                  ><ng-template #plainText>{{ segment.text }}</ng-template></ng-container
+                ></div
+              >
             </div>
 
             <ng-container *ngIf="element.slot as slot">
@@ -131,6 +142,36 @@ POSSIBILITY OF SUCH DAMAGE.
         </span>
       </div>
       <div *ngIf="chartRows.length === 0" class="chart-row empty">No exportable charts in this workspace</div>
+    </div>
+
+    <div class="charts-toggle" (click)="textFieldsExpanded = !textFieldsExpanded">
+      <mat-icon class="chevron" [class.expanded]="textFieldsExpanded">chevron_right</mat-icon>
+      <h5>Text Fields</h5>
+      <span class="charts-summary" [class.has-problems]="textFieldProblemCount > 0"
+        >{{ textFieldRows.length }} found<ng-container *ngIf="textFieldProblemCount > 0">, {{ textFieldProblemCount }} invalid</ng-container></span
+      >
+    </div>
+    <div *ngIf="textFieldsExpanded" class="charts text-fields">
+      <div class="field-help">
+        <div><span class="help-label">Workspace:</span> {{ workspaceFieldHelp }}</div>
+        <div><span class="help-label">Tab:</span> &lt;tab #&gt;{{ tabFieldHelp }}</div>
+        <div><span class="help-label">Chart:</span> &lt;identifier&gt;{{ chartFieldHelp }}</div>
+      </div>
+      <div class="chart-row header">
+        <span class="col-name">Field</span>
+        <span class="col-tag">Value</span>
+        <span class="col-slides">Slides</span>
+      </div>
+      <div *ngFor="let row of textFieldRows" class="chart-row" [class.invalid]="!!fieldValues.get(row.key)?.problem">
+        <span class="col-name" [title]="row.marker">{{ row.marker }}</span>
+        <span class="col-tag" *ngIf="fieldValues.get(row.key) as field" [title]="field.problem || field.value">
+          {{ field.loading ? "..." : field.problem || field.value || "(empty)" }}
+        </span>
+        <span class="col-slides">
+          <button *ngFor="let num of row.slideNumbers" class="slide-link" (click)="onSelectSlide(num - 1)">{{ num }}</button>
+        </span>
+      </div>
+      <div *ngIf="textFieldRows.length === 0" class="chart-row empty">No text fields in this template</div>
     </div>
   </ng-container>
 

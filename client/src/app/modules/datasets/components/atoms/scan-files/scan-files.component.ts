@@ -1,6 +1,7 @@
 import { Component, Input, OnDestroy } from "@angular/core";
 import { MatDialog, MatDialogConfig } from "@angular/material/dialog";
-import { Subscription } from "rxjs";
+import { firstValueFrom, Subscription } from "rxjs";
+import JSZip from "jszip";
 import { saveAs } from "file-saver";
 import { ScanFile } from "src/app/generated-protos/scan-file";
 import { SnackbarService } from "src/app/modules/pixlisecore/pixlisecore.module";
@@ -13,6 +14,13 @@ export type FileSortField = "name" | "date" | "size";
 export type FileDateFilter = "any" | "7d" | "30d" | "1y";
 
 const dateFilterDays: Record<FileDateFilter, number> = { any: 0, "7d": 7, "30d": 30, "1y": 365 };
+
+type FileFolder = {
+  name: string;
+  fileCount: number;
+  sizeBytes: number;
+  latestUnixSec: number;
+};
 
 type FileUpload = {
   name: string;
@@ -38,6 +46,7 @@ export class ScanFilesComponent implements OnDestroy {
   loading: boolean = false;
   errorText: string = "";
   searchText: string = "";
+  currentFolder: string = "";
 
   sortField: FileSortField = "date";
   sortAsc: boolean = false;
@@ -69,6 +78,7 @@ export class ScanFilesComponent implements OnDestroy {
     this.files = [];
     this.uploads = [];
     this.searchText = "";
+    this.currentFolder = "";
     this.onClearFilters();
     this.onCancelEdit();
     this.refresh();
@@ -83,16 +93,27 @@ export class ScanFilesComponent implements OnDestroy {
     this._listSub?.unsubscribe();
   }
 
+  private matchesFilters(file: ScanFile): boolean {
+    const minSec = this.filterDate === "any" ? 0 : Date.now() / 1000 - dateFilterDays[this.filterDate] * 86400;
+    return (
+      (this.filterAuthorIds.size <= 0 || this.filterAuthorIds.has(file.creatorUserId)) &&
+      (this.filterTypes.size <= 0 || this.filterTypes.has(getScanFileTypeExtension(file))) &&
+      file.createdUnixSec >= minSec
+    );
+  }
+
+  get isSearching(): boolean {
+    return this.searchText.trim().length > 0;
+  }
+
   get filteredFiles(): ScanFile[] {
     const search = this.searchText.trim().toLowerCase();
-    const minSec = this.filterDate === "any" ? 0 : Date.now() / 1000 - dateFilterDays[this.filterDate] * 86400;
 
     const result = this.files.filter(
       file =>
-        (!search || file.name.toLowerCase().includes(search) || file.description.toLowerCase().includes(search)) &&
-        (this.filterAuthorIds.size <= 0 || this.filterAuthorIds.has(file.creatorUserId)) &&
-        (this.filterTypes.size <= 0 || this.filterTypes.has(getScanFileTypeExtension(file))) &&
-        file.createdUnixSec >= minSec
+        (search
+          ? file.name.toLowerCase().includes(search) || file.description.toLowerCase().includes(search) || (file.folder || "").toLowerCase().includes(search)
+          : (file.folder || "") === this.currentFolder) && this.matchesFilters(file)
     );
 
     const dir = this.sortAsc ? 1 : -1;
@@ -106,6 +127,82 @@ export class ScanFilesComponent implements OnDestroy {
           return a.name.toLowerCase().localeCompare(b.name.toLowerCase()) * dir;
       }
     });
+  }
+
+  get folders(): FileFolder[] {
+    if (this.currentFolder || this.isSearching) {
+      return [];
+    }
+
+    const folders = new Map<string, FileFolder>();
+    for (const file of this.files) {
+      if (!file.folder || !this.matchesFilters(file)) {
+        continue;
+      }
+      const folder = folders.get(file.folder) || { name: file.folder, fileCount: 0, sizeBytes: 0, latestUnixSec: 0 };
+      folder.fileCount++;
+      folder.sizeBytes += file.sizeBytes;
+      folder.latestUnixSec = Math.max(folder.latestUnixSec, file.createdUnixSec);
+      folders.set(file.folder, folder);
+    }
+    return Array.from(folders.values()).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  }
+
+  onOpenFolder(folder: string) {
+    this.currentFolder = folder;
+    this.onCancelEdit();
+  }
+
+  readonly allFilesKey = "folder:*";
+
+  folderKey(folder: string): string {
+    return `folder:${folder}`;
+  }
+
+  onDownloadFolder(folder: string) {
+    const files = this.files.filter(file => file.folder === folder);
+    this.downloadAsZip(this.folderKey(folder), files, folder, false);
+  }
+
+  onDownloadAll() {
+    this.downloadAsZip(this.allFilesKey, this.files, `${this._scanId} Files`, true);
+  }
+
+  private async downloadAsZip(key: string, files: ScanFile[], zipName: string, keepFolders: boolean) {
+    if (this.downloadingIds.has(key) || files.length <= 0) {
+      return;
+    }
+
+    this.downloadingIds.add(key);
+    try {
+      const zip = new JSZip();
+      for (const file of files) {
+        const blob = await firstValueFrom(this._scanFilesService.downloadFile(file));
+        const name = getScanFileDownloadName(file);
+        zip.file(keepFolders && file.folder ? `${file.folder}/${name}` : name, blob);
+      }
+      saveAs(await zip.generateAsync({ type: "blob" }), `${zipName}.zip`);
+    } catch (err) {
+      this._snackService.openError(httpErrorToString(err, `Failed to download ${zipName}`));
+    } finally {
+      this.downloadingIds.delete(key);
+    }
+  }
+
+  onDeleteFolder(folder: FileFolder, event?: Event) {
+    event?.stopPropagation();
+    const dialogConfig = new MatDialogConfig();
+    dialogConfig.data = { confirmText: `Are you sure you want to delete the folder ${folder.name} and the ${folder.fileCount} file(s) in it?` };
+
+    this._dialog
+      .open(ConfirmDialogComponent, dialogConfig)
+      .afterClosed()
+      .subscribe((confirmed: boolean) => {
+        if (confirmed) {
+          this.files.filter(file => file.folder === folder.name).forEach(file => this.deleteFile(file, false));
+          this._snackService.openSuccess(`Deleting folder ${folder.name}`);
+        }
+      });
   }
 
   get authors(): { id: string; name: string }[] {
@@ -127,8 +224,9 @@ export class ScanFilesComponent implements OnDestroy {
   }
 
   get fileCountText(): string {
-    const total = this.files.length;
-    const shown = this.filteredFiles.length;
+    const atTop = this.isSearching || !this.currentFolder;
+    const total = atTop ? this.files.length : this.files.filter(file => (file.folder || "") === this.currentFolder).length;
+    const shown = this.filteredFiles.length + (atTop ? this.folders.reduce((sum, folder) => sum + folder.fileCount, 0) : 0);
     const noun = total === 1 ? "file" : "files";
     return shown === total ? `${total} ${noun}` : `${shown} of ${total} ${noun}`;
   }
@@ -215,6 +313,10 @@ export class ScanFilesComponent implements OnDestroy {
     return formatFileSize(file.sizeBytes);
   }
 
+  getSizeText(sizeBytes: number): string {
+    return formatFileSize(sizeBytes);
+  }
+
   trackFile(index: number, file: ScanFile): string {
     return file.id;
   }
@@ -266,6 +368,7 @@ export class ScanFilesComponent implements OnDestroy {
     }
 
     const scanId = this._scanId;
+    const folder = this.currentFolder;
     for (const file of toUpload) {
       const upload: FileUpload = { name: file.name, percent: 0, error: "" };
       this.uploads.push(upload);
@@ -278,13 +381,13 @@ export class ScanFilesComponent implements OnDestroy {
         upload.error = `File is too large (${formatFileSize(file.size)}), maximum is ${formatFileSize(MaxScanFileSizeBytes)}`;
         continue;
       }
-      if (this.files.some(existing => existing.name === file.name)) {
+      if (this.files.some(existing => existing.name === file.name && (existing.folder || "") === folder)) {
         upload.error = "A file with this name already exists";
         continue;
       }
 
       this._subs.add(
-        this._scanFilesService.uploadFile(scanId, file).subscribe({
+        this._scanFilesService.uploadFile(scanId, file, folder).subscribe({
           next: progress => {
             upload.percent = progress.percent;
             if (progress.file) {
@@ -315,6 +418,7 @@ export class ScanFilesComponent implements OnDestroy {
     dialogConfig.data = { file, files: this.filteredFiles };
     dialogConfig.maxWidth = "100vw";
     dialogConfig.panelClass = "scan-file-preview-panel";
+    dialogConfig.autoFocus = "dialog";
     this._dialog.open(ScanFilePreviewDialogComponent, dialogConfig);
   }
 
@@ -397,12 +501,14 @@ export class ScanFilesComponent implements OnDestroy {
       });
   }
 
-  private deleteFile(file: ScanFile) {
+  private deleteFile(file: ScanFile, notify: boolean = true) {
     this._subs.add(
       this._scanFilesService.deleteFile(file.id).subscribe({
         next: () => {
           this.files = this.files.filter(item => item.id !== file.id);
-          this._snackService.openSuccess(`Deleted ${file.name}`);
+          if (notify) {
+            this._snackService.openSuccess(`Deleted ${file.name}`);
+          }
         },
         error: err => {
           this._snackService.openError(httpErrorToString(err, `Failed to delete ${file.name}`));

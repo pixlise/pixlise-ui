@@ -1,0 +1,129 @@
+<div class="automation-edit">
+    <div class="header">
+        <h3>{{ isNew ? "New Automation" : edit.name }}</h3>
+        <mat-checkbox [checked]="edit.enabled" (change)="onToggleEnabled($event.checked)">Enabled</mat-checkbox>
+    </div>
+
+    <h4>General</h4>
+    <table class="fields">
+        <tr>
+            <td>Name</td>
+            <td><input type="text" [(ngModel)]="edit.name" placeholder="eg Happy Hour" /></td>
+        </tr>
+        <tr>
+            <td>Description</td>
+            <td><input type="text" [(ngModel)]="edit.description" placeholder="Optional" /></td>
+        </tr>
+    </table>
+
+    <h4>Template</h4>
+    <table class="fields">
+        <tr>
+            <td>Workspace</td>
+            <td>
+                <picker-dropdown
+                    [items]="workspaceItems"
+                    [selectedIds]="edit.templateWorkspaceId ? [edit.templateWorkspaceId] : []"
+                    placeholder="Select a template workspace"
+                    searchPlaceholder="Search workspaces..."
+                    (selectionChange)="onTemplateWorkspaceChanged($event[0])"></picker-dropdown>
+            </td>
+        </tr>
+        <tr>
+            <td>Replace with incoming scan</td>
+            <td>
+                @if (loadingTemplate) {
+                    <wait-spinner></wait-spinner>
+                } @else {
+                    <picker-dropdown
+                        [items]="templateScanItems"
+                        [selectedIds]="edit.replaceScanIds"
+                        [multiple]="true"
+                        [placeholder]="templateScans.length > 0 ? 'Select scans to replace' : 'Select a template workspace first'"
+                        searchPlaceholder="Search scans..."
+                        (selectionChange)="onReplaceScansChanged($event)"></picker-dropdown>
+                }
+            </td>
+        </tr>
+    </table>
+
+    <h4>Run For</h4>
+    <table class="fields">
+        <tr>
+            <td>Instruments</td>
+            <td>
+                <mat-select multiple [ngModel]="edit.instruments" (ngModelChange)="onInstrumentsChanged($event)" placeholder="Any instrument">
+                    <mat-option *ngFor="let i of instruments" [value]="i.value">{{ i.label }}</mat-option>
+                </mat-select>
+            </td>
+        </tr>
+        <tr>
+            <td>Scans from</td>
+            <td>
+                <input type="date" [(ngModel)]="minScanDate" />
+            </td>
+        </tr>
+        <tr>
+            <td>Title contains</td>
+            <td><input type="text" [(ngModel)]="edit.scanTitleFilter" placeholder="Optional" /></td>
+        </tr>
+    </table>
+
+    <h4>Export & Attach to Scan Files</h4>
+    <div class="products">
+        @for (exp of exports; track exp.id) {
+            <mat-checkbox [checked]="exp.isEnabled(edit)" (change)="exp.setEnabled(edit, $event.checked)">{{ exp.label }}</mat-checkbox>
+            @switch (exp.id) {
+                @case ("pptx") {
+                    <div class="template-row">
+                        <span class="template-name" [class.missing]="!templateName">{{ templateName || "No template chosen" }}</span>
+                        @if (pendingTemplateFile) {
+                            <span class="hint">(not saved yet)</span>
+                        }
+                        <span class="file-btn">
+                            <push-button buttonStyle="outline" (onClick)="templateInput.click()">{{ templateName ? "Replace..." : "Choose Template..." }}</push-button>
+                            <input #templateInput type="file" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" (change)="onChooseTemplate($event)" />
+                        </span>
+                        <push-button buttonStyle="outline" [disabled]="!templateName || !templateWorkspace" (onClick)="onEditTemplate()">Edit Template...</push-button>
+                    </div>
+                }
+            }
+        }
+    </div>
+
+    <div class="buttons">
+        @if (!isNew) {
+            <push-button buttonStyle="outline" (onClick)="onDelete()">Delete</push-button>
+        }
+        <span class="validation">{{ validationError }}</span>
+        <push-button buttonStyle="yellow" [disabled]="!!validationError || saving" (onClick)="onSave()">{{ saving ? "Saving..." : "Save" }}</push-button>
+    </div>
+
+    @if (!isNew) {
+        <h4>Generated Workspaces</h4>
+        @if (runs.length === 0) {
+            <div class="hint">Nothing generated yet</div>
+        } @else {
+            <table class="runs">
+                <tr>
+                    <th>Scan</th>
+                    <th>Status</th>
+                    <th>By</th>
+                    <th>Started</th>
+                    <th></th>
+                </tr>
+                <tr *ngFor="let run of runs">
+                    <td>{{ getScanName(run.scanId) }}</td>
+                    <td [class.error]="isRunError(run)" [title]="run.message">{{ getRunStatus(run) }}</td>
+                    <td>{{ run.runUser?.name || run.runUserId }}</td>
+                    <td>{{ run.startedUnixSec * 1000 | date: "short" }}</td>
+                    <td>
+                        @if (run.workspaceId) {
+                            <push-button buttonStyle="outline" (onClick)="onOpenWorkspace(run)">Open</push-button>
+                        }
+                    </td>
+                </tr>
+            </table>
+        }
+    }
+</div>

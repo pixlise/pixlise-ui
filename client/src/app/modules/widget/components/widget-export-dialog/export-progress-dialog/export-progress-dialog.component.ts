@@ -33,6 +33,7 @@ import { ExportProgressTracker, formatDuration } from "./export-progress-tracker
 
 export interface ExportProgressDialogData {
   tracker: ExportProgressTracker;
+  title?: string;
   onCancel?: () => void;
 }
 

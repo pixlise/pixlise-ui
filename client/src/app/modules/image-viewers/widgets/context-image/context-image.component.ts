@@ -46,6 +46,7 @@ import {
 } from "src/app/generated-protos/image-msgs";
 import { ContextImageToolId } from "./tools/base-context-image-tool";
 import { Point, Rect } from "src/app/models/Geometry";
+import { MapColourScaleDrawModel } from "./ui-elements/map-colour-scale/map-colour-scale-model";
 import { MinMax } from "src/app/models/BasicTypes";
 import {
   ContextImageDataService,
@@ -1904,9 +1905,34 @@ export class ContextImageComponent
     ) {
       this.mdl.transform.resetViewToRect(
         this.mdl.drawModel.allLocationPointsBBox,
-        true
+        true,
+        this.getAreaClearOfColourScales()
       );
     }
+  }
+
+  // Largest part of the canvas the footprint can be fitted into without going behind the colour scales in the
+  // bottom-left corner: either right of them or above them, whichever lets the footprint be drawn bigger
+  private getAreaClearOfColourScales(): Rect | undefined {
+    const canvas = this.mdl.transform.canvasParams;
+    const scales = this.mdl.colourScales;
+    const footprint = this.mdl.drawModel.allLocationPointsBBox;
+    if (!canvas || scales.length <= 0) {
+      return undefined;
+    }
+
+    const scaleBounds = MapColourScaleDrawModel.getScalesBounds(canvas, scales[0].scaleTotalCount);
+    const margin = 16;
+    const candidates = [
+      new Rect(scaleBounds.maxX(), margin, canvas.width - scaleBounds.maxX() - margin, canvas.height - margin * 2),
+      new Rect(margin, margin, canvas.width - margin * 2, scaleBounds.y - margin * 2),
+    ];
+    const zoomFor = (area: Rect) => Math.min(area.w / footprint.w, area.h / footprint.h);
+    const best = candidates.reduce((a, b) => (zoomFor(b) > zoomFor(a) ? b : a));
+
+    // Small canvases need all the space they can get, scales overlapping is better than a tiny footprint
+    const fullCanvas = new Rect(0, 0, canvas.width, canvas.height);
+    return zoomFor(best) < zoomFor(fullCanvas) / 2 ? undefined : best;
   }
 
   onToggleLayersView(trigger: Element | undefined) {

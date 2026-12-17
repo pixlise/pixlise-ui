@@ -36,8 +36,11 @@
   width: 760px;
   max-width: 100%;
   max-height: 90vh;
-  overflow-x: hidden;
-  overflow-y: auto;
+  overflow: hidden;
+
+  > * {
+    flex-shrink: 0;
+  }
 
   header {
     display: flex;
@@ -177,21 +180,6 @@
         color: rgb(var(--clr-yellow));
       }
     }
-
-    .chart-select {
-      width: 90%;
-      min-width: min(90%, 200px);
-      max-width: 220px;
-      padding: 4px 8px;
-      border-radius: 4px;
-      background: rgb(var(--clr-gray-90));
-      border: 1px solid rgb(var(--clr-gray-60));
-      font-size: 12px;
-
-      &.unmatched {
-        border-color: rgb(var(--clr-red));
-      }
-    }
   }
 
   .slide-nav {
@@ -277,6 +265,10 @@
       margin-left: auto;
       font-size: 12px;
       color: rgb(var(--clr-gray-50));
+
+      &.has-problems {
+        color: rgb(var(--clr-orange));
+      }
     }
 
     &:hover .chevron,
@@ -285,9 +277,39 @@
     }
   }
 
+  .text-fields {
+    .field-help {
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 16px;
+      color: rgb(var(--clr-gray-50));
+      font-family: monospace;
+
+      .help-label {
+        font-family: inherit;
+        color: rgb(var(--clr-gray-30));
+      }
+    }
+
+    .chart-row {
+      .col-name {
+        font-family: monospace;
+      }
+
+      .col-tag {
+        font-family: inherit;
+      }
+
+      &.invalid .col-tag {
+        color: rgb(var(--clr-orange));
+      }
+    }
+  }
+
+  // Shrinks before the dialog would need to scroll
   .charts {
-    flex-shrink: 0;
-    height: 200px;
+    flex: 0 1 200px;
+    min-height: 80px;
     overflow-y: auto;
     border: 1px solid rgb(var(--clr-gray-70));
     border-radius: 4px;
@@ -370,11 +392,4 @@
       flex: 1;
     }
   }
-}
-
-.chart-tag {
-  margin-left: 6px;
-  font-family: monospace;
-  font-size: 11px;
-  opacity: 0.6;
 }

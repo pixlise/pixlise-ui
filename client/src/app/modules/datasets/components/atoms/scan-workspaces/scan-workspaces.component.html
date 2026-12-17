@@ -1,0 +1,57 @@
+<div class="scan-workspaces">
+  <div class="workspace-item">
+    <div class="info">
+      <div class="name">Default Workspace</div>
+      <div class="detail">Exploratory workspace for this scan</div>
+    </div>
+    <push-button buttonStyle="outline" (onClick)="openDefault.emit()">Open</push-button>
+  </div>
+
+  @if (loading) {
+  <wait-spinner class="waiting"></wait-spinner>
+  }
+
+  @if (automations.length > 0) {
+  <div class="section-label">
+    <span>Automated Workspaces</span>
+    @if (canEdit && pendingIds.length > 1) {
+    <push-button buttonStyle="outline" (onClick)="generate.emit(pendingIds)">Generate All</push-button>
+    }
+  </div>
+  }
+
+  <div *ngFor="let item of automations" class="workspace-item">
+    <scan-workspace-status-icon
+      class="status"
+      [class.clickable]="!!item.run"
+      [state]="item.state"
+      [hasWarnings]="!!item.run?.message"
+      [title]="item.run ? 'Show details' : 'Not generated yet'"
+      (click)="onShowDetails(item)"></scan-workspace-status-icon>
+    <div class="info">
+      <div class="name">{{ item.automation.name }}</div>
+      @if (item.state === "running") {
+      <div class="detail running">Generating ({{ item.run?.runUser?.name || "another user" }})</div>
+      }
+      @if (item.automation.description) {
+      <div class="detail">{{ item.automation.description }}</div>
+      }
+    </div>
+    <div class="buttons">
+      @if (item.state === "complete" && item.run?.workspaceId) {
+      <push-button buttonStyle="outline" (onClick)="openWorkspace.emit(item.run!.workspaceId)">Open</push-button>
+      }
+      @if (canEdit) {
+      @if (item.state === "not-generated") {
+      <push-button buttonStyle="yellow" title="Generate this workspace now" (onClick)="onGenerate(item)">Generate</push-button>
+      } @else {
+      <mat-icon class="regen-btn" [title]="getGenerateTooltip(item)" (click)="onGenerate(item)">replay</mat-icon>
+      }
+      }
+    </div>
+  </div>
+
+  @if (!loading && automations.length > 0 && !canEdit && pendingIds.length > 0) {
+  <div class="detail note">Automated workspaces are generated when someone with edit access to this scan opens it</div>
+  }
+</div>

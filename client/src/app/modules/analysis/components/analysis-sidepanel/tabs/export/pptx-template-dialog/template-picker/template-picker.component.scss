@@ -1,0 +1,264 @@
+// Copyright (c) 2018-2022 California Institute of Technology (“Caltech”). U.S.
+// Government sponsorship acknowledged.
+// All rights reserved.
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are
+// met:
+//
+// * Redistributions of source code must retain the above copyright notice, this
+//   list of conditions and the following disclaimer.
+// * Redistributions in binary form must reproduce the above copyright notice,
+//   this list of conditions and the following disclaimer in the documentation
+//   and/or other materials provided with the distribution.
+// * Neither the name of Caltech nor its operating division, the Jet Propulsion
+//   Laboratory, nor the names of its contributors may be used to endorse or
+//   promote products derived from this software without specific prior written
+//   permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+// ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+// LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+// CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+// SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+// INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+// CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+// ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+// POSSIBILITY OF SUCH DAMAGE.
+
+
+:host {
+  display: inline;
+}
+
+// Host is a block-level dropdown in box mode, sized like the slot it sits in
+:host(.box) {
+  display: block;
+  width: 100%;
+  max-width: 220px;
+}
+
+.picker-trigger {
+  cursor: pointer;
+
+  // Styled as an inline chip so it reads as part of the slide text
+  &.inline {
+    padding: 0 2px;
+    border-bottom: 1px dashed rgb(var(--clr-yellow));
+    border-radius: 2px;
+    background-color: rgba(var(--clr-yellow), 0.15);
+
+    &:hover,
+    &.open {
+      background-color: rgba(var(--clr-yellow), 0.3);
+    }
+
+    &.invalid {
+      border-bottom-color: rgb(var(--clr-orange));
+      background-color: rgba(var(--clr-orange), 0.2);
+    }
+  }
+
+  &.box {
+    display: flex;
+    align-items: center;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 4px 2px 4px 6px;
+    border: 1px solid rgb(var(--clr-gray-60));
+    border-radius: 4px;
+    background-color: rgb(var(--clr-gray-90));
+    color: rgb(var(--clr-gray-10));
+    font-family: Roboto, sans-serif;
+    font-size: 12px;
+    line-height: 18px;
+
+    .trigger-label {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .trigger-arrow {
+      flex-shrink: 0;
+      width: 16px;
+      height: 16px;
+      font-size: 16px;
+      color: rgb(var(--clr-gray-30));
+    }
+
+    &:hover,
+    &.open {
+      border-color: rgb(var(--clr-yellow));
+    }
+
+    &.invalid {
+      border-color: rgb(var(--clr-red));
+    }
+  }
+}
+
+.template-picker-panel {
+  display: flex;
+  flex-direction: column;
+  width: 340px;
+  max-height: 380px;
+  border: 1px solid rgb(var(--clr-gray-70));
+  border-radius: 4px;
+  background-color: rgb(var(--clr-gray-90));
+  box-shadow: 0 4px 12px rgb(0 0 0 / 40%);
+  font-family: Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: normal;
+  font-style: normal;
+  color: rgb(var(--clr-gray-10));
+  overflow: hidden;
+
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    box-shadow: 0 2px 4px rgb(0 0 0 / 25%);
+
+    .search-icon {
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
+      color: rgb(var(--clr-gray-50));
+    }
+
+    input {
+      flex: 1;
+      min-width: 0;
+      padding: 4px 0;
+      border: none;
+      outline: none;
+      background: transparent;
+      color: white;
+      font-size: 13px;
+    }
+  }
+
+  .current {
+    padding: 4px 10px;
+    font-family: monospace;
+    font-size: 11px;
+    color: rgb(var(--clr-gray-50));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    border-bottom: 1px solid rgb(var(--clr-gray-70));
+  }
+
+  .pinned-options {
+    border-bottom: 1px solid rgb(var(--clr-gray-70));
+  }
+
+  .groups {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .group-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 8px 5px 4px;
+    background-color: rgb(var(--clr-gray-80));
+    color: rgb(var(--clr-gray-30));
+    cursor: pointer;
+    user-select: none;
+
+    &.searching {
+      cursor: default;
+    }
+
+    .chevron {
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
+      transition: transform 0.15s ease;
+
+      &.expanded {
+        transform: rotate(90deg);
+      }
+    }
+
+    .group-label {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 500;
+    }
+
+    .group-count {
+      font-size: 11px;
+      color: rgb(var(--clr-gray-50));
+    }
+
+    &:not(.searching):hover {
+      color: rgb(var(--clr-yellow));
+    }
+  }
+
+  .section {
+    padding: 6px 10px 2px 26px;
+    font-size: 11px;
+    text-transform: uppercase;
+    color: rgb(var(--clr-gray-50));
+  }
+
+  .option {
+    display: flex;
+
+    &.pinned {
+      padding-left: 12px;
+    }
+
+    align-items: baseline;
+    gap: 8px;
+    padding: 4px 10px 4px 26px;
+    cursor: pointer;
+
+    &.indented {
+      padding-left: 38px;
+    }
+
+    &:hover {
+      background-color: rgb(var(--clr-gray-70));
+    }
+
+    &.selected {
+      color: rgb(var(--clr-yellow));
+    }
+
+    .option-label {
+      flex-shrink: 0;
+    }
+
+    .option-preview {
+      flex: 1;
+      min-width: 0;
+      text-align: right;
+      font-size: 12px;
+      color: rgb(var(--clr-gray-50));
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+
+  .empty {
+    padding: 12px;
+    color: rgb(var(--clr-gray-50));
+    font-style: italic;
+  }
+}

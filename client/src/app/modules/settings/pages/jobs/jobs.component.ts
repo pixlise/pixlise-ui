@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, ViewChild } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Subscription } from 'rxjs';
 
@@ -10,6 +10,8 @@ import { QuantificationSummary } from 'src/app/generated-protos/quantification-m
 import { ExpressionPickerResponse } from 'src/app/modules/expressions/components/expression-picker/expression-picker.component';
 import { AnalysisLayoutService, APIDataService } from 'src/app/modules/pixlisecore/pixlisecore.module';
 import { isJobStatusActive } from 'src/app/utils/utils';
+import { WorkspaceAutomation } from 'src/app/generated-protos/workspace-automation';
+import { AutomationListComponent } from './automation-list/automation-list.component';
 
 
 @Component({
@@ -30,6 +32,10 @@ export class JobsComponent implements OnInit, OnDestroy {
   selectedJobQuantSummaryError = "";
 
   showScheduledJobs: boolean = false;
+  showAutomations: boolean = false;
+
+  @ViewChild("automationList") automationList?: AutomationListComponent;
+  selectedAutomation?: WorkspaceAutomation;
 
   activeJobCount: number = 0;
   activeJobs: boolean = false;
@@ -160,10 +166,35 @@ export class JobsComponent implements OnInit, OnDestroy {
 
   onTabActivePastJobs() {
     this.showScheduledJobs = false;
+    this.showAutomations = false;
   }
 
   onTabScheduledJobs() {
     this.showScheduledJobs = true;
+    this.showAutomations = false;
+  }
+
+  onTabAutomations() {
+    this.showScheduledJobs = false;
+    this.showAutomations = true;
+  }
+
+  onSelectAutomation(automation: WorkspaceAutomation) {
+    this.selectedAutomation = automation;
+  }
+
+  onAutomationSaved(automation: WorkspaceAutomation) {
+    this.selectedAutomation = automation;
+    this.automationList?.refresh();
+  }
+
+  onAutomationChanged() {
+    this.automationList?.refresh();
+  }
+
+  onAutomationDeleted() {
+    this.selectedAutomation = undefined;
+    this.automationList?.refresh();
   }
 
   onSelectScheduledJob(job: ScheduledJob) {

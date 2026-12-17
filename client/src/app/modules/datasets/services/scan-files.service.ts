@@ -90,13 +90,8 @@ export function getScanFileDownloadName(file: ScanFile): string {
 export function getScanFileKind(file: ScanFile): ScanFileKind {
   const ext = getScanFileTypeExtension(file);
 
-  let kind: ScanFileKind = "other";
-  Object.entries(extMapping).forEach(([kind, extensions]) => {
-    if (extensions.includes(ext)) {
-      kind = kind as ScanFileKind;
-    }
-  });
-  return kind;
+  const match = Object.entries(extMapping).find(([, extensions]) => extensions.includes(ext));
+  return match ? (match[0] as ScanFileKind) : "other";
 }
 
 export function formatFileSize(numBytes: number): string {
@@ -123,10 +118,15 @@ export class ScanFilesService {
     return this._dataService.sendScanFileListRequest(ScanFileListReq.create({ scanId })).pipe(map(resp => resp.files));
   }
 
-  uploadFile(scanId: string, file: File): Observable<ScanFileUploadProgress> {
+  uploadFile(scanId: string, file: File, folder: string = ""): Observable<ScanFileUploadProgress> {
+    let params = new HttpParams().set("scan", scanId).set("filename", file.name);
+    if (folder) {
+      params = params.set("folder", folder);
+    }
+
     const options = {
       headers: new HttpHeaders({ "Content-Type": file.type || "application/octet-stream" }),
-      params: new HttpParams().set("scan", scanId).set("filename", file.name),
+      params,
       reportProgress: true,
       observe: "events" as const,
     };

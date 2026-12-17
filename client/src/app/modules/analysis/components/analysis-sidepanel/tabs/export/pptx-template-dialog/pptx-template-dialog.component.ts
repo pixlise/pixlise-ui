@@ -30,8 +30,25 @@
 import { Component, ElementRef, Inject, NgZone, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { MAT_DIALOG_DATA, MatDialogRef } from "@angular/material/dialog";
 import { saveAs } from "file-saver";
-import { PptxPreviewElement, PptxPreviewSlide, PptxSlot, PptxTemplate, EMU_PER_POINT } from "src/app/modules/analysis/services/pptx-template";
-import { WorkspaceChartImageExporterService, WorkspaceChartOption } from "src/app/modules/analysis/services/workspace-chart-image-exporter.service";
+import {
+  EMU_PER_POINT,
+  findTextMarkers,
+  makeTextMarker,
+  makeTextMarkerKey,
+  PptxPreviewElement,
+  PptxPreviewSlide,
+  PptxSlot,
+  PptxTemplate,
+} from "src/app/modules/analysis/services/pptx-template";
+import {
+  CHART_TEXT_FIELDS,
+  QUANT_COUNT_FIELD,
+  TAB_TEXT_FIELDS,
+  WORKSPACE_TEXT_FIELDS,
+  WorkspaceChartImageExporterService,
+  WorkspaceChartOption,
+} from "src/app/modules/analysis/services/workspace-chart-image-exporter.service";
+import { TemplatePickerGroup, TemplatePickerOption } from "./template-picker/template-picker.component";
 
 export interface PptxTemplateDialogData {
   file: File;
@@ -51,10 +68,35 @@ type ChartRow = WorkspaceChartOption & {
   slideNumbers: number[];
 };
 
+type TextFieldRow = {
+  marker: string;
+  key: string;
+  slideNumbers: number[];
+};
+
+type TextFieldValue = {
+  value: string;
+  problem: string;
+  loading: boolean;
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  scanName: "Scan Name",
+  sol: "Sol",
+  target: "Target",
+  site: "Site",
+  workspaceName: "Workspace Name",
+  date: "Date",
+  expression: "Expression",
+  expressions: "All Expressions",
+  chartName: "Chart Name",
+  tabName: "Tab Name",
+};
+
 type ElementView = {
   style: Record<string, string>;
   textStyle: Record<string, string>;
-  paragraphs: { text: string; style: Record<string, string> }[];
+  paragraphs: { segments: { text: string; markerId: string }[]; style: Record<string, string> }[];
   imageUrl: string;
   label: string;
   slot: PptxSlot | null;
@@ -93,6 +135,22 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
   chartRows: ChartRow[] = [];
   chartsExpanded = false;
   placedChartCount = 0;
+
+  readonly workspaceFieldHelp = WORKSPACE_TEXT_FIELDS.map(f => `[${f}]`).join(" ");
+  readonly tabFieldHelp = TAB_TEXT_FIELDS.map(f => `[${f}]`).join(" ");
+  readonly chartFieldHelp = ["expression", "expression1", "expression2", "...", "expressions", "chartName"].map(f => (f === "..." ? f : `[${f}]`)).join(" ");
+  textFieldRows: TextFieldRow[] = [];
+  textFieldsExpanded = false;
+  textFieldProblemCount = 0;
+  textFieldGroups: TemplatePickerGroup[] = [];
+  chartPickerGroups: TemplatePickerGroup[] = [];
+  readonly getChartPreview = (tag: string) => tag;
+  private _pinnedChartOptions = new Map<string, TemplatePickerOption[]>();
+
+  // Text marker id -> marker text, eg "0-context-image-1[expression]"
+  markerAssignments = new Map<string, string>();
+  fieldValues = new Map<string, TextFieldValue>();
+  readonly getFieldPreview = (marker: string) => this.getFieldValue(marker)?.value || "";
 
   assignments = new Map<string, string>();
   convertedPictures = new Set<string>();
@@ -147,6 +205,22 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
     }
     this.chartGroups = Array.from(groups.values());
 
+    this.textFieldGroups = this.makeTextFieldGroups(charts);
+    this._chartExporter
+      .getQuantColumns()
+      .then(columns => {
+        if (columns.length > 0) {
+          this.textFieldGroups = [this.textFieldGroups[0], this.makeQuantFieldGroup(columns), ...this.textFieldGroups.slice(1)];
+        }
+      })
+      .catch(err => console.warn("Failed to read quantification columns for template fields", err));
+    this.chartPickerGroups = this.chartGroups.map(group => ({
+      id: `tab-${group.tabIndex}`,
+      label: `Tab ${group.tabIndex}: ${group.tabName}`,
+      searchText: group.tabName,
+      options: group.charts.map(chart => ({ value: chart.tag, label: chart.name, section: "" })),
+    }));
+
     this.loadFile(this._file);
   }
 
@@ -164,7 +238,10 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
   }
 
   get hasChanges(): boolean {
-    return (this.template?.slots || []).some(slot => this.assignments.get(slot.id) !== (slot.assignedTag || NO_CHART));
+    return (
+      (this.template?.slots || []).some(slot => this.assignments.get(slot.id) !== (slot.assignedTag || NO_CHART)) ||
+      this.getChangedMarkers().size > 0
+    );
   }
 
   onChooseFile(event: Event): void {
@@ -183,15 +260,59 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
   }
 
   onAssign(slot: PptxSlot, tag: string): void {
+    const previous = this.assignments.get(slot.id) || NO_CHART;
     this.assignments.set(slot.id, tag);
+    this.moveLabelsWithChart(slot, previous, tag);
     if (slot.kind === "picture" && tag === NO_CHART) {
       this.convertedPictures.delete(slot.id);
     }
     this.updateChartRows();
   }
 
+  onAssignTextField(markerId: string, marker: string): void {
+    this.markerAssignments.set(markerId, marker);
+    this.updateTextFieldRows();
+  }
+
+  onFieldGroupsShown(groups: TemplatePickerGroup[]): void {
+    for (const option of groups.flatMap(group => group.options)) {
+      const parsed = findTextMarkers(option.value)[0];
+      if (parsed) {
+        this.resolveFieldValue(makeTextMarkerKey(parsed.tag, parsed.field), parsed.tag, parsed.field);
+      }
+    }
+  }
+
+  getFieldValue(marker: string): TextFieldValue | undefined {
+    const parsed = findTextMarkers(marker)[0];
+    return parsed ? this.fieldValues.get(makeTextMarkerKey(parsed.tag, parsed.field)) : undefined;
+  }
+
+  getTextFieldLabel(marker: string): string {
+    const value = this.getFieldValue(marker);
+    if (!value || value.loading) {
+      return marker;
+    }
+    if (value.problem) {
+      return marker;
+    }
+    return value.value || "(empty)";
+  }
+
   onConvertPicture(slot: PptxSlot): void {
     this.convertedPictures.add(slot.id);
+  }
+
+  getPinnedChartOptions(slot: PptxSlot): TemplatePickerOption[] {
+    let options = this._pinnedChartOptions.get(slot.id);
+    if (!options) {
+      options = [{ value: NO_CHART, label: slot.kind === "picture" ? "Keep Image" : "Don't Replace", section: "" }];
+      if (this.isMissingTag(slot)) {
+        options.push({ value: slot.originalTag!, label: "(not in workspace)", section: "" });
+      }
+      this._pinnedChartOptions.set(slot.id, options);
+    }
+    return options;
   }
 
   isMissingTag(slot: PptxSlot): boolean {
@@ -242,7 +363,7 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
     try {
       const assignments = new Map<string, string | null>();
       this.assignments.forEach((tag, slotId) => assignments.set(slotId, tag === NO_CHART ? null : tag));
-      return await this.template.buildEditedTemplate(assignments);
+      return await this.template.buildEditedTemplate(assignments, this.getChangedMarkers());
     } catch (err) {
       this.errorMessage = `Failed to save template: ${err instanceof Error ? err.message : err}`;
       return null;
@@ -257,6 +378,8 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
     this.slides = [];
     this.assignments.clear();
     this.convertedPictures.clear();
+    this.markerAssignments.clear();
+    this._pinnedChartOptions.clear();
 
     try {
       const template = await PptxTemplate.load(file);
@@ -266,11 +389,13 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
       this.fileName = file.name;
       this.template = template;
       template.slots.forEach(slot => this.assignments.set(slot.id, slot.assignedTag || NO_CHART));
+      template.textMarkers.forEach(marker => this.markerAssignments.set(marker.id, makeTextMarker(marker.tag, marker.field)));
 
       this._previews = previews;
       this.rebuildSlideViews();
       this.currentSlideIdx = 0;
       this.updateChartRows();
+      this.updateTextFieldRows();
     } catch (err) {
       this.errorMessage = err instanceof Error ? err.message : String(err);
     } finally {
@@ -303,6 +428,119 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
       group.charts.map(chart => ({ ...chart, slideNumbers: Array.from(slideNumbersByTag.get(chart.tag) || []).sort((a, b) => a - b) }))
     );
     this.placedChartCount = this.chartRows.filter(row => row.slideNumbers.length > 0).length;
+  }
+
+  private updateTextFieldRows(): void {
+    const rows = new Map<string, TextFieldRow>();
+    for (const marker of this.template?.textMarkers || []) {
+      const current = this.markerAssignments.get(marker.id) || makeTextMarker(marker.tag, marker.field);
+      const parsed = findTextMarkers(current)[0];
+      const key = parsed ? makeTextMarkerKey(parsed.tag, parsed.field) : current;
+      let row = rows.get(key);
+      if (!row) {
+        row = { marker: current, key, slideNumbers: [] };
+        rows.set(key, row);
+        if (parsed) {
+          this.resolveFieldValue(key, parsed.tag, parsed.field);
+        }
+      }
+      if (!row.slideNumbers.includes(marker.slideNumber)) {
+        row.slideNumbers.push(marker.slideNumber);
+      }
+    }
+    this.textFieldRows = Array.from(rows.values()).sort((a, b) => a.slideNumbers[0] - b.slideNumbers[0]);
+    this.updateTextFieldProblemCount();
+  }
+
+  private updateTextFieldProblemCount(): void {
+    this.textFieldProblemCount = this.textFieldRows.filter(row => !!this.fieldValues.get(row.key)?.problem).length;
+  }
+
+  private resolveFieldValue(key: string, tag: string | null, field: string): void {
+    if (this.fieldValues.has(key)) {
+      return;
+    }
+    const entry: TextFieldValue = { value: "", problem: "", loading: true };
+    this.fieldValues.set(key, entry);
+    this._chartExporter
+      .resolveTextField(tag, field)
+      .then(value => (entry.value = value))
+      .catch(err => (entry.problem = err instanceof Error ? err.message : String(err)))
+      .finally(() => {
+        entry.loading = false;
+        this.updateTextFieldProblemCount();
+      });
+  }
+
+  private makeTextFieldGroups(charts: WorkspaceChartOption[]): TemplatePickerGroup[] {
+    const option = (tag: string | null, field: string, label: string, section: string = ""): TemplatePickerOption => ({
+      value: makeTextMarker(tag, field),
+      label,
+      section,
+    });
+
+    const groups: TemplatePickerGroup[] = [
+      { id: "workspace", label: "Workspace", searchText: "workspace", options: WORKSPACE_TEXT_FIELDS.map(field => option(null, field, FIELD_LABELS[field] || field)) },
+    ];
+
+    for (const tab of this._chartExporter.getTabOptions()) {
+      const options = TAB_TEXT_FIELDS.map(field => option(String(tab.tabIndex), field, FIELD_LABELS[field] || field));
+      for (const chart of charts.filter(c => c.tabIndex === tab.tabIndex)) {
+        if (chart.expressionCount === 1) {
+          options.push(option(chart.tag, "expression", "Expression", chart.name));
+        } else if (chart.expressionCount > 1) {
+          for (let i = 1; i <= chart.expressionCount; i++) {
+            options.push(option(chart.tag, `expression${i}`, `Expression ${i}`, chart.name));
+          }
+          options.push(option(chart.tag, "expressions", "All Expressions", chart.name));
+        }
+        options.push(option(chart.tag, "chartName", "Chart Name", chart.name));
+      }
+      groups.push({ id: `tab-${tab.tabIndex}`, label: `Tab ${tab.tabIndex}: ${tab.tabName}`, searchText: tab.tabName, options });
+    }
+    return groups;
+  }
+
+  private makeQuantFieldGroup(columns: string[]): TemplatePickerGroup {
+    const option = (field: string, label: string, section: string): TemplatePickerOption => ({ value: makeTextMarker(null, field), label, section });
+    const options = [option(QUANT_COUNT_FIELD, "Point Count", "")];
+    for (const column of [...columns, "sum"]) {
+      const section = column === "sum" ? "Sum" : column;
+      options.push(option(`mean-${column}`, "Mean (wt%)", section), option(`err-${column}`, "Error (wt%)", section));
+    }
+    return { id: "quant", label: "Quantification", searchText: "quantification quant " + columns.join(" "), options };
+  }
+
+  private getChangedMarkers(): Map<string, string> {
+    const changed = new Map<string, string>();
+    for (const marker of this.template?.textMarkers || []) {
+      const current = this.markerAssignments.get(marker.id);
+      if (current && current.toLowerCase() !== makeTextMarker(marker.tag, marker.field).toLowerCase()) {
+        changed.set(marker.id, current);
+      }
+    }
+    return changed;
+  }
+
+  private moveLabelsWithChart(slot: PptxSlot, previous: string, tag: string): void {
+    if (!this.template || previous === NO_CHART || tag === NO_CHART || previous === tag) {
+      return;
+    }
+    const sameChartOnSlide = this.template.slots.filter(s => s.slideNumber === slot.slideNumber && s.id !== slot.id && this.assignments.get(s.id) === previous);
+    if (sameChartOnSlide.length > 0) {
+      return;
+    }
+    let moved = false;
+    for (const marker of this.template.textMarkers.filter(m => m.slideNumber === slot.slideNumber)) {
+      const parsed = findTextMarkers(this.markerAssignments.get(marker.id) || "")[0];
+      if (parsed?.tag === previous) {
+        this.markerAssignments.set(marker.id, makeTextMarker(tag, parsed.field));
+        moved = true;
+      }
+    }
+    if (moved) {
+      this.updateTextFieldRows();
+    }
   }
 
   private makeSlideView(preview: PptxPreviewSlide, slots: PptxSlot[], scale: number): SlideView {
@@ -345,7 +583,7 @@ export class PptxTemplateDialogComponent implements OnInit, OnDestroy {
       style,
       textStyle,
       paragraphs: element.paragraphs.map(p => ({
-        text: p.text,
+        segments: p.segments,
         style: {
           "font-size": `${Math.max(1, p.sizePt * EMU_PER_POINT * scale)}px`,
           color: p.color,

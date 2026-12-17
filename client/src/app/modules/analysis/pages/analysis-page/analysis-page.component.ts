@@ -1,10 +1,12 @@
-import { Component, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { Component, EnvironmentInjector, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { AnalysisLayoutService, APIDataService } from "../../../pixlisecore/pixlisecore.module";
 import { FullScreenLayout, ScreenConfiguration, WidgetLayoutConfiguration } from "src/app/generated-protos/screen-configuration";
 import { createDefaultScreenConfiguration, selectDefaultScreenConfigurationForScan } from "../../models/screen-configuration.model";
 import { combineLatest, distinctUntilChanged, map, of, Subscription, switchMap } from "rxjs";
 import { UsersService } from "src/app/modules/pixlisecore/pixlisecore.module";
-import { ActivatedRoute } from "@angular/router";
+import { ActivatedRoute, Router } from "@angular/router";
+import { AUTOMATIONS_QUERY_PARAM } from "src/app/modules/analysis/services/workspace-automation.service";
+import { WorkspaceAutomationRunnerService } from "src/app/modules/analysis/services/workspace-automation-runner.service";
 import { ScanListReq, ScanListResp } from "src/app/generated-protos/scan-msgs";
 
 
@@ -40,7 +42,10 @@ export class AnalysisPageComponent implements OnInit, OnDestroy {
     private _analysisLayoutService: AnalysisLayoutService,
     private _usersService: UsersService,
     private _dataService: APIDataService,
-    private _route: ActivatedRoute
+    private _route: ActivatedRoute,
+    private _router: Router,
+    private _injector: EnvironmentInjector,
+    private _automationRunner: WorkspaceAutomationRunnerService
   ) {}
 
   decodeUrlSafeBase64 = (input: string): string => {
@@ -130,6 +135,20 @@ export class AnalysisPageComponent implements OnInit, OnDestroy {
     );
 
     this._usersService.searchUsers("");
+
+    // Opened to generate automated workspaces for a scan (see dataset page Open)
+    this._subs.add(
+      this._route.queryParams.subscribe(params => {
+        const automationIds = String(params?.[AUTOMATIONS_QUERY_PARAM] || "")
+          .split(",")
+          .filter(id => id.length > 0);
+        const scanId = String(params?.["scan_id"] || "");
+        if (automationIds.length > 0 && scanId) {
+          this._router.navigate([], { relativeTo: this._route, queryParams: { [AUTOMATIONS_QUERY_PARAM]: null }, queryParamsHandling: "merge", replaceUrl: true });
+          this._automationRunner.run(scanId, automationIds, this._injector);
+        }
+      })
+    );
 
     window.addEventListener("beforeprint", this._onBeforePrintBound);
     window.addEventListener("afterprint", this._onAfterPrintBound);

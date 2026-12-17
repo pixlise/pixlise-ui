@@ -260,6 +260,17 @@ export class MapColourScaleDrawModel {
     return histogram;
   }
 
+  // Area of the canvas covered by a stack of scaleCount colour scales (they're drawn in the bottom-left corner)
+  public static getScalesBounds(canvasParams: CanvasParams, scaleCount: number): Rect {
+    const drawModel = new MapColourScaleDrawModel();
+    const range = new MinMax(0, 1);
+    const bounds = drawModel.getPosition(canvasParams, scaleCount > 1, 0, false, range, range).rect.copy();
+    for (let c = 1; c < scaleCount; c++) {
+      bounds.expandToFitRect(drawModel.getPosition(canvasParams, true, c, false, range, range).rect);
+    }
+    return bounds;
+  }
+
   protected getPosition(
     viewport: CanvasParams,
     isCompressedY: boolean,

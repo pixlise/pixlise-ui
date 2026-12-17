@@ -35,6 +35,12 @@ import {
   ViewChild,
 } from "@angular/core";
 import { MatDialog, MatDialogConfig } from "@angular/material/dialog";
+import { AUTOMATIONS_QUERY_PARAM, WorkspaceAutomationService } from "src/app/modules/analysis/services/workspace-automation.service";
+import {
+  AutomationPromptDialogComponent,
+  AutomationPromptDialogData,
+  AutomationPromptDialogResult,
+} from "src/app/modules/datasets/components/atoms/automation-prompt-dialog/automation-prompt-dialog.component";
 import { ActivatedRoute, Router } from "@angular/router";
 import { combineLatest, Observable, Subscription } from "rxjs";
 
@@ -168,6 +174,7 @@ export class DatasetTilesPageComponent implements OnInit, OnDestroy {
   datasetListingAllowed: boolean = true;
 
   selectedScan: ScanItem | null = null;
+  private _automationPromptDismissed = new Set<string>();
 
   selectedScanSummaryItems: SummaryItem[] = [];
   selectedScanTrackingItems: SummaryItem[] = [];
@@ -267,7 +274,8 @@ export class DatasetTilesPageComponent implements OnInit, OnDestroy {
     private _snackService: SnackbarService,
     private _taggingService: TagService,
     private _groupsService: GroupsService,
-    private _tilesService: DatasetsService
+    private _tilesService: DatasetsService,
+    private _automationService: WorkspaceAutomationService
   ) {}
 
   ngOnInit() {
@@ -390,7 +398,7 @@ export class DatasetTilesPageComponent implements OnInit, OnDestroy {
 
   set searchType(value: "datasets" | "workspaces") {
     this._searchType = value;
-    if (value === "workspaces" && this.selectedTab === "files") {
+    if (value === "workspaces" && (this.selectedTab === "files" || this.selectedTab === "workspaces")) {
       this.selectedTab = "description";
     }
     this.setListingMode(value);
@@ -810,6 +818,50 @@ export class DatasetTilesPageComponent implements OnInit, OnDestroy {
   }
 
   onOpen(event: MouseEvent | null, forceOpenNewTab: boolean): void {
+    const scan = this.selectedScan;
+    const newTab = forceOpenNewTab || !!(event && (event.ctrlKey || event.metaKey));
+    if (!scan || newTab || !(this.userCanEdit && scan.owner?.canEdit) || this._automationPromptDismissed.has(scan.id)) {
+      this.openScan(event, forceOpenNewTab);
+      return;
+    }
+
+    this._automationService.getAutomationsForScan(scan).subscribe({
+      next: automations => {
+        if (this.selectedScan?.id !== scan.id) {
+          return;
+        }
+
+        const pending = automations.filter(item => item.state === "not-generated").map(item => item.automation);
+        if (pending.length === 0) {
+          this.openScan(event, forceOpenNewTab);
+          return;
+        }
+
+        this.dialog
+          .open<AutomationPromptDialogComponent, AutomationPromptDialogData, AutomationPromptDialogResult>(AutomationPromptDialogComponent, {
+            data: { scanName: scan.title, automations: pending },
+          })
+          .afterClosed()
+          .subscribe(automationIds => {
+            if (automationIds === undefined || this.selectedScan?.id !== scan.id) {
+              return;
+            }
+            if (automationIds.length === 0) {
+              this._automationPromptDismissed.add(scan.id);
+            }
+            this.openScan(event, forceOpenNewTab, automationIds);
+          });
+      },
+      error: err => {
+        console.error("Failed to check for automated workspaces", err);
+        if (this.selectedScan?.id === scan.id) {
+          this.openScan(event, forceOpenNewTab);
+        }
+      },
+    });
+  }
+
+  openScan(event: MouseEvent | null, forceOpenNewTab: boolean, automationIds: string[] = []): void {
     this._analysisLayoutService.clearScreenConfigurationCache();
     this.closeOpenOptionsMenu();
     this.closeWorkspaceOpenOptionsMenu();
@@ -839,9 +891,13 @@ export class DatasetTilesPageComponent implements OnInit, OnDestroy {
         );
 
         // this._router.navigateByUrl("dataset/"+this.selectedScan.id+"/analysis");
+        const queryParams: Record<string, string> = { scan_id: this.selectedScan.id };
+        if (automationIds.length > 0) {
+          queryParams[AUTOMATIONS_QUERY_PARAM] = automationIds.join(",");
+        }
         this._router.navigate(["analysis"], {
           relativeTo: this._route,
-          queryParams: { scan_id: this.selectedScan.id },
+          queryParams,
         });
       }
     }
