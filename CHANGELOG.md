@@ -4,6 +4,17 @@
 - New "Files" tab on Datasets page right sidebar
   - PDF, PPT, DOCX, and image files can be directly previewed and downloaded from here
   - Permissions are tied to dataset, so anyone who can edit the dataset can attach files and anyone who can view the dataset can view files
+- New "Workspaces" tab on Datasets page right sidebar
+  - Shows default workspace, user generated, shared, and automated workspaces associated with scan
+- Workspace Automations
+  - Workspaces can now be automatically generated using a template when a new scan is downlinked
+  - In addition to generating workspaces, export products associated with the workspace can be automatically attached as files
+  - Allows happy hour powerpoints to automatically be generated on downlink
+  - File-attaching automations are run on first-open of the dataset and this can take up to 15 minutes
+
+### Bug Fixes
+- Fixing pseudo-intensity requests for partial-downloaded datasets
+- Fixing spectrum-range and bulk spectra display for partial-downloaded datasets
 
 ## 5.3.0 (2026-12-02)
 

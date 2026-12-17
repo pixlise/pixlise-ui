@@ -219,7 +219,7 @@ export class ExpressionDataSource
     }
 
     return this._cachedDataService.getPseudoIntensity(
-      PseudoIntensityReq.create({ scanId: this._scanId, entries: ScanEntryRange.create({ indexes: this._encodedIndexes }) })
+      PseudoIntensityReq.create({ scanId: this._scanId/*, entries: ScanEntryRange.create({ indexes: this._encodedIndexes })*/ })
     );
   }
 
